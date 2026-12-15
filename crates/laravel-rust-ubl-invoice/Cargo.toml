@@ -3,8 +3,8 @@ name = "laravel-rust-ubl-invoice"
 description = "Rust port of num-num/ubl-invoice: build and read OASIS UBL 2.1, EN 16931 and Peppol BIS Billing 3.0 invoices, credit notes and debit notes. Community package, not affiliated with Laravel."
 documentation = "https://docs.rs/laravel-rust-ubl-invoice"
 readme = "README.md"
-keywords = ["laravel", "ubl-invoice", "num-num"]
-categories = ["web-programming"]
+keywords = ["laravel", "ubl", "peppol", "invoice", "num-num"]
+categories = ["web-programming", "encoding", "parsing"]
 include = ["src/**", "examples/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
 version.workspace = true
 edition.workspace = true
@@ -15,6 +15,12 @@ homepage.workspace = true
 authors.workspace = true
 
 [dependencies]
+laravel-rust.workspace = true
+laravel-rust-ubl-invoice-core = { version = "0.1.0", path = "../laravel-rust-ubl-invoice-core" }
+
+[dev-dependencies]
+serde_json = "1"
+tokio = { version = "1", features = ["macros", "rt"] }
 
 [lints]
 workspace = true
