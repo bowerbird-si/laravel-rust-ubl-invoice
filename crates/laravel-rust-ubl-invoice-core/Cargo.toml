@@ -1,0 +1,26 @@
+[package]
+name = "laravel-rust-ubl-invoice-core"
+description = "Rust port of num-num/ubl-invoice: framework-free OASIS UBL 2.1, EN 16931 and Peppol BIS Billing 3.0 invoice, credit note and debit note builder and reader. Community package, not affiliated with Laravel."
+documentation = "https://docs.rs/laravel-rust-ubl-invoice-core"
+readme = "README.md"
+keywords = ["laravel", "ubl", "peppol", "invoice", "num-num"]
+categories = ["encoding", "parsing"]
+include = ["src/**", "README.md", "LICENSE", "NOTICE", "Cargo.toml"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+
+[dependencies]
+quick-xml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+serde_json = "1"
+tempfile = "3"
+
+[lints]
+workspace = true
