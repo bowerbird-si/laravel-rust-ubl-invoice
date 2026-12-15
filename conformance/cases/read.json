@@ -1,0 +1,62 @@
+{
+  "group": "read",
+  "cases": [
+    {
+      "id": "read-invoice-simple",
+      "ability": "reader.parse_invoice",
+      "op": "read.from_write_case",
+      "input": { "write_case_id": "write-invoice-simple" },
+      "notes": "No cac:TaxTotal present: PHP throws TypeError on non-nullable setTaxTotal; Rust accepts optional TaxTotal."
+    },
+    {
+      "id": "read-invoice-en16931-peppol-full",
+      "ability": "reader.parse_invoice",
+      "op": "read.from_write_case",
+      "input": { "write_case_id": "write-invoice-en16931-peppol-full" }
+    },
+    {
+      "id": "read-credit-note-simple",
+      "ability": "reader.parse_credit_note",
+      "op": "read.from_write_case",
+      "input": { "write_case_id": "write-credit-note-simple" }
+    },
+    {
+      "id": "read-credit-note-self-billing",
+      "ability": "reader.parse_credit_note",
+      "op": "read.raw_xml",
+      "input": {
+        "xml": "<?xml version=\"1.0\"?>\n<CreditNote xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:CreditNote-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">\n <cbc:UBLVersionID>2.1</cbc:UBLVersionID>\n <cbc:CustomizationID>1.0</cbc:CustomizationID>\n <cbc:ID>CN-SB-2026-0002</cbc:ID>\n <cbc:IssueDate>2026-01-26</cbc:IssueDate>\n <cbc:IssueTime>10:30:00</cbc:IssueTime>\n <cbc:CreditNoteTypeCode>261</cbc:CreditNoteTypeCode>\n <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>\n <cac:AccountingSupplierParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Acme Example BV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingSupplierParty>\n <cac:AccountingCustomerParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Beta Example NV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingCustomerParty>\n <cac:TaxTotal>\n  <cbc:TaxAmount currencyID=\"EUR\">10.50</cbc:TaxAmount>\n </cac:TaxTotal>\n <cac:LegalMonetaryTotal>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">50.00</cbc:LineExtensionAmount>\n  <cbc:TaxExclusiveAmount currencyID=\"EUR\">50.00</cbc:TaxExclusiveAmount>\n  <cbc:TaxInclusiveAmount currencyID=\"EUR\">60.50</cbc:TaxInclusiveAmount>\n  <cbc:PayableAmount currencyID=\"EUR\">60.50</cbc:PayableAmount>\n </cac:LegalMonetaryTotal>\n <cac:CreditNoteLine>\n  <cbc:ID>1</cbc:ID>\n  <cbc:CreditedQuantity unitCode=\"C62\">2</cbc:CreditedQuantity>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">50.00</cbc:LineExtensionAmount>\n  <cac:Item>\n   <cbc:Name>Adjustment</cbc:Name>\n  </cac:Item>\n  <cac:Price>\n   <cbc:PriceAmount currencyID=\"EUR\">25</cbc:PriceAmount>\n  </cac:Price>\n </cac:CreditNoteLine>\n</CreditNote>\n"
+      }
+    },
+    {
+      "id": "read-debit-note-simple",
+      "ability": "reader.parse_debit_note",
+      "op": "read.from_write_case",
+      "input": { "write_case_id": "write-debit-note-simple" },
+      "notes": "DebitNote without TaxTotal and using cac:RequestedMonetaryTotal; Rust parses both optional TaxTotal and RequestedMonetaryTotal cleanly."
+    },
+    {
+      "id": "read-debit-note-with-tax",
+      "ability": "reader.parse_debit_note",
+      "op": "read.raw_xml",
+      "input": {
+        "xml": "<?xml version=\"1.0\"?>\n<DebitNote xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:DebitNote-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">\n <cbc:UBLVersionID>2.1</cbc:UBLVersionID>\n <cbc:CustomizationID>1.0</cbc:CustomizationID>\n <cbc:ID>DN-2026-0002</cbc:ID>\n <cbc:IssueDate>2026-01-27</cbc:IssueDate>\n <cbc:IssueTime>11:00:00</cbc:IssueTime>\n <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>\n <cac:AccountingSupplierParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Acme Example BV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingSupplierParty>\n <cac:AccountingCustomerParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Beta Example NV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingCustomerParty>\n <cac:TaxTotal>\n  <cbc:TaxAmount currencyID=\"EUR\">15.75</cbc:TaxAmount>\n </cac:TaxTotal>\n <cac:RequestedMonetaryTotal>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">75.00</cbc:LineExtensionAmount>\n  <cbc:TaxExclusiveAmount currencyID=\"EUR\">75.00</cbc:TaxExclusiveAmount>\n  <cbc:TaxInclusiveAmount currencyID=\"EUR\">90.75</cbc:TaxInclusiveAmount>\n  <cbc:PayableAmount currencyID=\"EUR\">90.75</cbc:PayableAmount>\n </cac:RequestedMonetaryTotal>\n <cac:DebitNoteLine>\n  <cbc:ID>1</cbc:ID>\n  <cbc:DebitedQuantity unitCode=\"C62\">3</cbc:DebitedQuantity>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">75.00</cbc:LineExtensionAmount>\n  <cac:Item>\n   <cbc:Name>Additional Surcharge</cbc:Name>\n  </cac:Item>\n  <cac:Price>\n   <cbc:PriceAmount currencyID=\"EUR\">25</cbc:PriceAmount>\n  </cac:Price>\n </cac:DebitNoteLine>\n</DebitNote>\n"
+      },
+      "notes": "DebitNote with TaxTotal and cac:RequestedMonetaryTotal; Rust parses RequestedMonetaryTotal cleanly."
+    },
+    {
+      "id": "read-xml-escaping-and-edge-cases",
+      "ability": "reader.parse_invoice",
+      "op": "read.from_write_case",
+      "input": { "write_case_id": "write-xml-escaping-and-edge-cases" }
+    },
+    {
+      "id": "read-ubl20-commodity-code-and-tax-currency",
+      "ability": "reader.commodity_code_fallback",
+      "op": "read.raw_xml",
+      "input": {
+        "xml": "<?xml version=\"1.0\"?>\n<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\" xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">\n <cbc:UBLVersionID>2.0</cbc:UBLVersionID>\n <cbc:CustomizationID>1.0</cbc:CustomizationID>\n <cbc:ID>INV-UBL20-01</cbc:ID>\n <cbc:CopyIndicator>true</cbc:CopyIndicator>\n <cbc:IssueDate>2026-05-01</cbc:IssueDate>\n <cbc:IssueTime>08:00:00</cbc:IssueTime>\n <cbc:InvoiceTypeCode>380</cbc:InvoiceTypeCode>\n <cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>\n <cbc:TaxCurrencyCode>USD</cbc:TaxCurrencyCode>\n <cac:AccountingSupplierParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Acme Example BV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingSupplierParty>\n <cac:AccountingCustomerParty>\n  <cac:Party>\n   <cac:PartyName>\n    <cbc:Name>Beta Example NV</cbc:Name>\n   </cac:PartyName>\n  </cac:Party>\n </cac:AccountingCustomerParty>\n <cac:PayeeParty>\n  <cac:PartyIdentification>\n   <cbc:ID schemeID=\"0088\">PAYEE-0001</cbc:ID>\n  </cac:PartyIdentification>\n  <cac:PartyName>\n   <cbc:Name>Gamma Payee Example</cbc:Name>\n  </cac:PartyName>\n  <cac:PartyLegalEntity>\n   <cbc:CompanyID schemeID=\"0208\">0000000002</cbc:CompanyID>\n  </cac:PartyLegalEntity>\n </cac:PayeeParty>\n <cac:TaxTotal>\n  <cbc:TaxAmount currencyID=\"EUR\">21.00</cbc:TaxAmount>\n </cac:TaxTotal>\n <cac:LegalMonetaryTotal>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>\n  <cbc:TaxExclusiveAmount currencyID=\"EUR\">100.00</cbc:TaxExclusiveAmount>\n  <cbc:TaxInclusiveAmount currencyID=\"EUR\">121.00</cbc:TaxInclusiveAmount>\n  <cbc:PayableRoundingAmount currencyID=\"EUR\">0.05</cbc:PayableRoundingAmount>\n  <cbc:PayableAmount currencyID=\"EUR\">121.05</cbc:PayableAmount>\n </cac:LegalMonetaryTotal>\n <cac:InvoiceLine>\n  <cbc:ID>1</cbc:ID>\n  <cbc:InvoicedQuantity unitCode=\"H87\" unitCodeListID=\"UNECERec20\">4</cbc:InvoicedQuantity>\n  <cbc:LineExtensionAmount currencyID=\"EUR\">100.00</cbc:LineExtensionAmount>\n  <cac:Item>\n   <cbc:Name>Legacy Commodity Item</cbc:Name>\n   <cac:CommodityClassification>\n    <cbc:CommodityCode listID=\"UNSPSC\" listVersionID=\"14.0\">43211500</cbc:CommodityCode>\n   </cac:CommodityClassification>\n  </cac:Item>\n  <cac:Price>\n   <cbc:PriceAmount currencyID=\"EUR\">25</cbc:PriceAmount>\n  </cac:Price>\n </cac:InvoiceLine>\n</Invoice>\n"
+      }
+    }
+  ]
+}

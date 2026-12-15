@@ -1,0 +1,53 @@
+{
+  "group": "codelists",
+  "cases": [
+    {
+      "id": "codelist-schema",
+      "ability": "schema.constants",
+      "op": "codelist.constants",
+      "input": { "class": "Schema" }
+    },
+    {
+      "id": "codelist-invoice-type-code",
+      "ability": "codelist.invoice_type_code",
+      "op": "codelist.constants",
+      "input": { "class": "InvoiceTypeCode" }
+    },
+    {
+      "id": "codelist-uncl5305",
+      "ability": "codelist.uncl5305",
+      "op": "codelist.constants",
+      "input": { "class": "UNCL5305" }
+    },
+    {
+      "id": "codelist-uncl4461",
+      "ability": "codelist.uncl4461",
+      "op": "codelist.constants",
+      "input": { "class": "UNCL4461" }
+    },
+    {
+      "id": "codelist-unit-code",
+      "ability": "codelist.unit_code",
+      "op": "codelist.constants",
+      "input": { "class": "UnitCode" }
+    },
+    {
+      "id": "codelist-eas-code",
+      "ability": "codelist.eas_code",
+      "op": "codelist.constants",
+      "input": { "class": "EASCode" }
+    },
+    {
+      "id": "codelist-icd-code",
+      "ability": "codelist.icd_code",
+      "op": "codelist.constants",
+      "input": { "class": "ICDCode" }
+    },
+    {
+      "id": "codelist-vat-exemption-code",
+      "ability": "codelist.vat_exemption_code",
+      "op": "codelist.constants",
+      "input": { "class": "VatExemptionCode" }
+    }
+  ]
+}

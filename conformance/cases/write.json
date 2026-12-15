@@ -1,0 +1,721 @@
+{
+  "group": "write",
+  "cases": [
+    {
+      "id": "write-invoice-simple",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "postal_address": {
+                "street_name": "Example Street 1",
+                "city_name": "Exampleville",
+                "postal_zone": "9999",
+                "country": { "identification_code": "BE" }
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV",
+              "postal_address": {
+                "street_name": "Sample Lane 42",
+                "city_name": "Testburg",
+                "postal_zone": "8888",
+                "country": { "identification_code": "BE" }
+              }
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100.0,
+            "tax_exclusive_amount": 100.0,
+            "tax_inclusive_amount": 121.0,
+            "payable_amount": 121.0
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2.0,
+              "line_extension_amount": 100.0,
+              "item": {
+                "name": "Consulting Service",
+                "description": "Monthly advisory"
+              },
+              "price": {
+                "price_amount": 50.0,
+                "base_quantity": 1.0
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-invoice-ubl22-usd",
+      "ability": "invoice.ubl_version_and_headers",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "USD",
+        "document": {
+          "ubl_version_id": "2.2",
+          "customization_id": "2.2-custom",
+          "profile_id": "urn:example:profile:billing",
+          "id": "INV-2026-0002",
+          "copy_indicator": true,
+          "issue_date": "2026-02-01",
+          "issue_time": "14:25:00",
+          "due_date": "2026-03-03",
+          "invoice_type_code": 389,
+          "note": "Self-billing invoice note",
+          "tax_point_date": "2026-02-01",
+          "document_currency_code": "USD",
+          "accounting_cost_code": "COST-42",
+          "buyer_reference": "BUYER-REF-01",
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 250.5,
+            "tax_exclusive_amount": 250.5,
+            "tax_inclusive_amount": 250.5,
+            "payable_amount": 250.5
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 1.5,
+              "unit_code": "HUR",
+              "unit_code_list_id": "UNECERec20",
+              "line_extension_amount": 250.5,
+              "accounting_cost_code": "LINE-CC",
+              "accounting_cost": "DEPT-A",
+              "item": { "name": "Engineering Hours" },
+              "price": {
+                "price_amount": 167.0,
+                "base_quantity": 1.0,
+                "unit_code": "HUR",
+                "unit_code_list_id": "UNECERec20"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-invoice-en16931-peppol-full",
+      "ability": "profile.en16931_peppol_bis3",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "ubl_version_id": "2.1",
+          "customization_id": "urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0",
+          "profile_id": "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0",
+          "id": "INV-2026-EN16931",
+          "copy_indicator": false,
+          "issue_date": "2026-01-20",
+          "issue_time": "09:15:30",
+          "due_date": "2026-02-19",
+          "invoice_type_code": 380,
+          "note": "EN 16931 full profile invoice",
+          "tax_point_date": "2026-01-20",
+          "document_currency_code": "EUR",
+          "accounting_cost_code": "ACC-100",
+          "buyer_reference": "PO-BUYER-2026",
+          "invoice_period": {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-31",
+            "description_code": 35
+          },
+          "order_reference": {
+            "id": "ORD-2026-001",
+            "sales_order_id": "SO-2026-001",
+            "issue_date": "2026-01-10"
+          },
+          "billing_reference": {
+            "invoice_document_reference": {
+              "original_invoice_id": "INV-2025-999",
+              "issue_date": "2025-12-31"
+            }
+          },
+          "contract_document_reference": { "id": "CTR-2026-01" },
+          "despatch_document_reference": { "id": "DESP-2026-01" },
+          "receipt_document_reference": { "id": "RCPT-2026-01" },
+          "originator_document_reference": { "id": "ORIG-2026-01" },
+          "project_reference": { "id": "PRJ-2026-01" },
+          "additional_document_references": [
+            {
+              "id": "DOC-PDF-1",
+              "document_type_code": "130",
+              "document_type": "CommercialInvoice",
+              "document_description": "Synthetic inline attachment",
+              "attachment": {
+                "base64_content": "JVBERi0xLjQKJSVFT0YK",
+                "file_name": "invoice-2026.pdf",
+                "mime_type": "application/pdf"
+              }
+            },
+            {
+              "id": "DOC-EXT-2",
+              "document_description": "External hosted copy",
+              "attachment": {
+                "external_reference": "https://example.test/documents/INV-2026-EN16931.pdf"
+              }
+            },
+            {
+              "id": "DOC-BOTH-3",
+              "attachment": {
+                "base64_content": "SGVsbG8gVUJMCg==",
+                "file_name": "readme.txt",
+                "mime_type": "text/plain",
+                "external_reference": "https://example.test/documents/readme.txt"
+              }
+            }
+          ],
+          "accounting_supplier_party": {
+            "supplier_assigned_account_id": "SUP-ACC-01",
+            "party": {
+              "endpoint_id": "0000000000",
+              "endpoint_id_scheme_id": "0208",
+              "party_identification_id": "SUP-ID-01",
+              "party_identification_scheme_id": "0088",
+              "party_identification_scheme_name": "GLN",
+              "name": "Acme Example BV",
+              "postal_address": {
+                "street_name": "Example Street",
+                "additional_street_name": "Suite 100",
+                "building_number": "1A",
+                "city_name": "Exampleville",
+                "postal_zone": "9999",
+                "country_subentity": "Example Province",
+                "address_lines": [
+                  { "line": "Floor 3" },
+                  { "line": "Gate B" }
+                ],
+                "country": { "identification_code": "BE", "list_id": "ISO3166-1:Alpha2" }
+              },
+              "physical_location": {
+                "street_name": "Warehouse Road 5",
+                "city_name": "Exampleville",
+                "postal_zone": "9999",
+                "country": { "identification_code": "BE" }
+              },
+              "party_tax_scheme": {
+                "registration_name": "Acme Example BV",
+                "company_id": "BE0000000000",
+                "tax_scheme": {
+                  "id": "VAT",
+                  "name": "Value Added Tax",
+                  "tax_type_code": "VAT",
+                  "currency_code": "EUR"
+                }
+              },
+              "legal_entity": {
+                "registration_name": "Acme Example BV",
+                "company_id": "0000000000",
+                "company_id_attributes": { "schemeID": "0208" },
+                "company_legal_form": "Private limited company",
+                "company_legal_form_attributes": { "lang": "en" }
+              },
+              "contact": {
+                "id": "CONT-SUP-1",
+                "name": "Jane Van Placeholder",
+                "telephone": "+32 2 555 01 00",
+                "telefax": "+32 2 555 01 01",
+                "electronic_mail": "billing@supplier.example.test"
+              }
+            },
+            "accounting_contact": {
+              "name": "Accounts Receivable",
+              "electronic_mail": "ar@supplier.example.test"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "endpoint_id": "BE0000000001",
+              "endpoint_id_scheme_id": "9925",
+              "party_identification_id": "CUST-ID-01",
+              "party_identification_scheme_id": "0208",
+              "name": "Beta Example NV",
+              "postal_address": {
+                "street_name": "Sample Lane 42",
+                "city_name": "Testburg",
+                "postal_zone": "8888",
+                "country": { "identification_code": "BE" }
+              },
+              "party_tax_scheme": {
+                "company_id": "BE0000000001",
+                "tax_scheme": { "id": "VAT" }
+              },
+              "legal_entity": {
+                "registration_name": "Beta Example NV",
+                "company_id": "0000000001"
+              },
+              "contact": {
+                "name": "Sam Example",
+                "telephone": "+32 2 555 01 02",
+                "electronic_mail": "accounts@buyer.example.test"
+              }
+            }
+          },
+          "payee_party": {
+            "party_identification_id": "PAYEE-0001",
+            "party_identification_scheme_id": "0088",
+            "party_name": "Gamma Payee Example",
+            "party_legal_entity_company_id": "0000000002",
+            "party_legal_entity_company_scheme_id": "0208"
+          },
+          "delivery": {
+            "actual_delivery_date": "2026-01-18",
+            "delivery_location": {
+              "street_name": "Dock Avenue 7",
+              "city_name": "Testburg",
+              "postal_zone": "8888",
+              "country": { "identification_code": "BE" }
+            },
+            "delivery_party": {
+              "name": "Beta Receiving Dock"
+            }
+          },
+          "payment_means": [
+            {
+              "payment_means_code": "58",
+              "payment_means_code_attributes": {},
+              "payment_due_date": "2026-02-19",
+              "instruction_id": "INSTR-01",
+              "instruction_note": "SEPA credit transfer",
+              "payment_id": "+++000/0000/00000+++",
+              "payee_financial_account": {
+                "id": "BE00000000000000",
+                "name": "Acme Example Operating Account",
+                "financial_institution_branch": { "id": "EXMPXX00" }
+              }
+            },
+            {
+              "payment_means_code": "59",
+              "payment_id": "DD-REF-01",
+              "payment_mandate": {
+                "id": "MANDATE-0001",
+                "payee_financial_account": { "id": "NL00XXXX0000000000" }
+              }
+            }
+          ],
+          "payment_terms": {
+            "note": "Net 30 days; 2% discount within 10 days",
+            "settlement_discount_percent": 2.0,
+            "amount": 2.0,
+            "settlement_period": {
+              "start_date": "2026-01-20",
+              "end_date": "2026-01-30"
+            }
+          },
+          "allowance_charges": [
+            {
+              "charge_indicator": false,
+              "allowance_charge_reason_code": 95,
+              "allowance_charge_reason": "Volume discount",
+              "multiplier_factor_numeric": 5.0,
+              "base_amount": 200.0,
+              "amount": 10.0,
+              "tax_category": {
+                "id": "S",
+                "id_attributes": {},
+                "percent": 21.0,
+                "tax_scheme": { "id": "VAT" }
+              }
+            },
+            {
+              "charge_indicator": true,
+              "allowance_charge_reason_code": "FC",
+              "allowance_charge_reason": "Freight charge",
+              "amount": 15.0,
+              "tax_category": {
+                "id": "E",
+                "id_attributes": {},
+                "percent": 0.0,
+                "tax_exemption_reason_code": "VATEX-EU-AE",
+                "tax_exemption_reason": "Reverse charge",
+                "tax_scheme": { "id": "VAT" }
+              }
+            }
+          ],
+          "tax_total": {
+            "tax_amount": 39.9,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 190.0,
+                "tax_amount": 39.9,
+                "percent": 21.0,
+                "tax_category": {
+                  "id": "S",
+                  "id_attributes": {},
+                  "name": "Standard VAT",
+                  "percent": 21.0,
+                  "tax_scheme": { "id": "VAT" }
+                }
+              },
+              {
+                "taxable_amount": 15.0,
+                "tax_amount": 0.0,
+                "tax_category": {
+                  "id": "AE",
+                  "id_attributes": {},
+                  "percent": 0.0,
+                  "tax_exemption_reason_code": "VATEX-EU-AE",
+                  "tax_exemption_reason": "Reverse charge",
+                  "tax_scheme": { "id": "VAT" }
+                }
+              }
+            ]
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 200.0,
+            "tax_exclusive_amount": 205.0,
+            "tax_inclusive_amount": 244.9,
+            "allowance_total_amount": 10.0,
+            "charge_total_amount": 15.0,
+            "prepaid_amount": 50.0,
+            "payable_rounding_amount": 0.0,
+            "payable_amount": 194.9
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "note": "Primary consulting line",
+              "invoiced_quantity": 2.0,
+              "unit_code": "C62",
+              "line_extension_amount": 200.0,
+              "accounting_cost_code": "CC-01",
+              "accounting_cost": "PROJ-ALPHA",
+              "invoice_period": {
+                "start_date": "2026-01-01",
+                "end_date": "2026-01-15"
+              },
+              "order_line_reference": { "line_id": "10" },
+              "allowance_charges": [
+                {
+                  "charge_indicator": false,
+                  "allowance_charge_reason": "Line rebate",
+                  "amount": 5.0
+                }
+              ],
+              "tax_total": { "tax_amount": 42.0 },
+              "item": {
+                "description": "Architecture & Advisory",
+                "name": "Senior Consulting",
+                "buyers_item_identification": "BUY-SKU-1",
+                "sellers_item_identification": "SEL-SKU-1",
+                "standard_item_identification": "0000000000000",
+                "standard_item_identification_attributes": { "schemeID": "0160" },
+                "origin_country": { "identification_code": "BE" },
+                "commodity_classification": {
+                  "item_classification_code": "72000000",
+                  "item_classification_list_id": "UNSPSC",
+                  "item_classification_list_version_id": "19.0501"
+                },
+                "classified_tax_category": {
+                  "id": "S",
+                  "name": "Standard",
+                  "percent": 21.0,
+                  "scheme_id": "UNCL5305",
+                  "scheme_name": "Duty or tax or fee category",
+                  "tax_scheme": { "id": "VAT" }
+                },
+                "additional_item_properties": [
+                  { "name": "Tier", "value": "Enterprise" },
+                  { "name": "Region", "value": "EU" }
+                ]
+              },
+              "price": {
+                "price_amount": 102.5,
+                "base_quantity": 1.0,
+                "unit_code": "C62",
+                "allowance_charge": {
+                  "charge_indicator": false,
+                  "allowance_charge_reason": "List price discount",
+                  "amount": 2.5,
+                  "base_amount": 105.0
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-credit-note-simple",
+      "ability": "generator.credit_note",
+      "op": "write.credit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "CN-2026-0001",
+          "copy_indicator": false,
+          "issue_date": "2026-01-25",
+          "due_date": "2026-02-25",
+          "invoice_type_code": 381,
+          "billing_reference": {
+            "invoice_document_reference": {
+              "original_invoice_id": "INV-2026-0001",
+              "issue_date": "2026-01-15"
+            }
+          },
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "tax_total": {
+            "tax_amount": 21.0,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100.0,
+                "tax_amount": 21.0,
+                "tax_category": {
+                  "id": "S",
+                  "percent": 21.0,
+                  "tax_scheme": { "id": "VAT" }
+                }
+              }
+            ]
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100.0,
+            "tax_exclusive_amount": 100.0,
+            "tax_inclusive_amount": 121.0,
+            "payable_amount": 121.0
+          },
+          "credit_note_lines": [
+            {
+              "id": "1",
+              "credited_quantity": 1.0,
+              "line_extension_amount": 100.0,
+              "item": { "name": "Returned Item" },
+              "price": { "price_amount": 100.0 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-credit-note-self-billing",
+      "ability": "credit_note.self_billing",
+      "op": "write.credit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "CN-SB-2026-0002",
+          "issue_date": "2026-01-26",
+          "invoice_type_code": 261,
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "legal_monetary_total": {
+            "payable_amount": 50.0
+          },
+          "credit_note_lines": [
+            {
+              "id": "1",
+              "credited_quantity": 2.0,
+              "line_extension_amount": 50.0,
+              "item": { "name": "Adjustment" },
+              "price": { "price_amount": 25.0 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-debit-note-simple",
+      "ability": "generator.debit_note",
+      "op": "write.debit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "DN-2026-0001",
+          "copy_indicator": false,
+          "issue_date": "2026-01-27",
+          "due_date": "2026-02-27",
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 75.0,
+            "tax_exclusive_amount": 75.0,
+            "tax_inclusive_amount": 90.75,
+            "payable_amount": 90.75
+          },
+          "debit_note_lines": [
+            {
+              "id": "1",
+              "debited_quantity": 3.0,
+              "line_extension_amount": 75.0,
+              "item": { "name": "Additional Surcharge" },
+              "price": { "price_amount": 25.0 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-xml-escaping-and-edge-cases",
+      "ability": "generator.xml_escaping",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "GBP",
+        "document": {
+          "id": "INV & <2026> \"001\" 'A'",
+          "issue_date": "2026-03-10",
+          "note": "Line1\r\nLine2\t<tag attr=\"val\">& 'ok' café",
+          "document_currency_code": "GBP",
+          "accounting_supplier_party": {
+            "party": {
+              "endpoint_id": "0000000000",
+              "endpoint_id_scheme_id": "7",
+              "name": "A & B <Ltd> \"Quoted\""
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "endpoint_id": "billing@buyer.example.test",
+              "endpoint_id_scheme_id": "EM",
+              "name": "C & D 'Partner'"
+            }
+          },
+          "payment_terms": {
+            "note": "Discount test",
+            "amount": 5.0,
+            "settlement_period": {
+              "start_date": "2026-01-10",
+              "end_date": "2026-02-15"
+            }
+          },
+          "tax_total": {
+            "tax_amount": 0.0,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100.0,
+                "tax_amount": 0.0,
+                "tax_category": {
+                  "percent": 0.0
+                }
+              },
+              {
+                "taxable_amount": 50.0,
+                "tax_amount": 10.5,
+                "tax_category": {
+                  "percent": 21.0,
+                  "tax_scheme": { "id": "VAT" }
+                }
+              }
+            ]
+          },
+          "legal_monetary_total": {
+            "payable_amount": 160.5
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 1.25,
+              "line_extension_amount": 150.0,
+              "item": {
+                "name": "Widget <A&B>",
+                "commodity_classification": {},
+                "classified_tax_category": {
+                  "percent": 0.0,
+                  "tax_exemption_reason_code": "VATEX-EU-O"
+                }
+              },
+              "price": { "price_amount": 120.0 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-settlement-period-start-only",
+      "ability": "settlement_period.serialize",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-SP-01",
+          "issue_date": "2026-04-01",
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "payment_terms": {
+            "settlement_period": {
+              "start_date": "2026-04-01"
+            }
+          },
+          "legal_monetary_total": { "payable_amount": 10.0 },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 1.0,
+              "line_extension_amount": 10.0,
+              "item": { "name": "Item" },
+              "price": { "price_amount": 10.0 }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-attachment-file-path",
+      "ability": "attachment.file_path",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-FILE-01",
+          "issue_date": "2026-04-05",
+          "additional_document_references": [
+            {
+              "id": "DOC-FILE-1",
+              "attachment": {
+                "synthetic_pdf_file": "sample-synthetic.pdf"
+              }
+            }
+          ],
+          "accounting_supplier_party": {
+            "party": { "name": "Acme Example BV" }
+          },
+          "accounting_customer_party": {
+            "party": { "name": "Beta Example NV" }
+          },
+          "legal_monetary_total": { "payable_amount": 25.0 },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 1.0,
+              "line_extension_amount": 25.0,
+              "item": { "name": "Item" },
+              "price": { "price_amount": 25.0 }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

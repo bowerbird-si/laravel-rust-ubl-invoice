@@ -1,0 +1,137 @@
+{
+  "group": "validation",
+  "cases": [
+    {
+      "id": "validate-invoice-missing-id",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "id" }
+    },
+    {
+      "id": "validate-invoice-missing-issue-date",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "issue_date" }
+    },
+    {
+      "id": "validate-invoice-missing-type-code",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "invoice_type_code" }
+    },
+    {
+      "id": "validate-invoice-missing-supplier",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "accounting_supplier_party" }
+    },
+    {
+      "id": "validate-invoice-missing-customer",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "accounting_customer_party" }
+    },
+    {
+      "id": "validate-invoice-missing-lines",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "invoice_lines" }
+    },
+    {
+      "id": "validate-invoice-missing-monetary-total",
+      "ability": "invoice.validate",
+      "op": "validate.invoice",
+      "input": { "omit": "legal_monetary_total" }
+    },
+    {
+      "id": "validate-attachment-empty",
+      "ability": "attachment.validate",
+      "op": "validate.attachment",
+      "input": { "kind": "empty" }
+    },
+    {
+      "id": "validate-attachment-base64-no-mime",
+      "ability": "attachment.validate",
+      "op": "validate.attachment",
+      "input": { "kind": "base64_no_mime" }
+    },
+    {
+      "id": "validate-attachment-missing-file",
+      "ability": "attachment.validate",
+      "op": "validate.attachment",
+      "input": { "kind": "missing_file" }
+    },
+    {
+      "id": "validate-billing-reference-missing-doc",
+      "ability": "billing_reference.validate",
+      "op": "validate.billing_reference",
+      "input": {}
+    },
+    {
+      "id": "validate-invoice-doc-ref-missing-id",
+      "ability": "invoice_document_reference.validate",
+      "op": "validate.invoice_document_reference",
+      "input": {}
+    },
+    {
+      "id": "validate-invoice-period-empty",
+      "ability": "invoice_period.validate",
+      "op": "validate.invoice_period",
+      "input": {}
+    },
+    {
+      "id": "validate-order-line-ref-missing-id",
+      "ability": "order_line_reference.validate",
+      "op": "validate.order_line_reference",
+      "input": {}
+    },
+    {
+      "id": "validate-party-tax-scheme-missing-scheme",
+      "ability": "party_tax_scheme.validate",
+      "op": "validate.party_tax_scheme",
+      "input": {}
+    },
+    {
+      "id": "validate-settlement-period-empty",
+      "ability": "settlement_period.validate",
+      "op": "validate.settlement_period",
+      "input": {}
+    },
+    {
+      "id": "validate-tax-category-missing-id",
+      "ability": "tax_category.validate",
+      "op": "validate.tax_category",
+      "input": {}
+    },
+    {
+      "id": "validate-classified-tax-category-missing-id",
+      "ability": "classified_tax_category.validate",
+      "op": "validate.classified_tax_category",
+      "input": {}
+    },
+    {
+      "id": "validate-tax-subtotal-missing-taxable",
+      "ability": "tax_subtotal.validate",
+      "op": "validate.tax_subtotal",
+      "input": { "omit": "taxable_amount" }
+    },
+    {
+      "id": "validate-tax-subtotal-missing-tax",
+      "ability": "tax_subtotal.validate",
+      "op": "validate.tax_subtotal",
+      "input": { "omit": "tax_amount" }
+    },
+    {
+      "id": "validate-tax-subtotal-missing-category",
+      "ability": "tax_subtotal.validate",
+      "op": "validate.tax_subtotal",
+      "input": { "omit": "tax_category" }
+    },
+    {
+      "id": "validate-tax-total-missing-amount",
+      "ability": "tax_total.validate",
+      "op": "validate.tax_total",
+      "input": {}
+    }
+  ]
+}

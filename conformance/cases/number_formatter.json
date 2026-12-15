@@ -1,0 +1,83 @@
+{
+  "group": "number_formatter",
+  "cases": [
+    {
+      "id": "nf-zero-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 0.0, "decimals": null }
+    },
+    {
+      "id": "nf-zero-two",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 0, "decimals": 2 }
+    },
+    {
+      "id": "nf-tenth-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 0.1, "decimals": null }
+    },
+    {
+      "id": "nf-trailing-zeros-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 0.12005, "decimals": null }
+    },
+    {
+      "id": "nf-seven-decimals-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1.2345678, "decimals": null }
+    },
+    {
+      "id": "nf-six-decimals-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1.236789, "decimals": null }
+    },
+    {
+      "id": "nf-round-two",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1.236789, "decimals": 2 }
+    },
+    {
+      "id": "nf-int-two",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1, "decimals": 2 }
+    },
+    {
+      "id": "nf-whole-float-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1.0, "decimals": null }
+    },
+    {
+      "id": "nf-negative-round-two",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": -12.346, "decimals": 2 }
+    },
+    {
+      "id": "nf-custom-separators",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 12345.6, "decimals": 2, "decimal_separator": ",", "thousands_separator": "." }
+    },
+    {
+      "id": "nf-large-auto",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 1000000.5, "decimals": null }
+    },
+    {
+      "id": "nf-two-point-one-fixed",
+      "ability": "number_formatter.format",
+      "op": "number_formatter.format",
+      "input": { "number": 2.1, "decimals": 2 }
+    }
+  ]
+}
