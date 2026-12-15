@@ -1,33 +1,98 @@
 # laravel-rust-ubl-invoice
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-ubl-invoice/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/blob/main/docs/index.md) [![PHP parity: partial](https://img.shields.io/badge/parity-partial%20%C2%B7%200%20fixtures-yellow?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-ubl-invoice/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/ubl-invoice/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2060%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
-Rust port of [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice): build and read OASIS UBL 2.1, EN 16931 and Peppol BIS Billing 3.0 invoices, credit notes and debit notes.
+Rust port of [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice) v2.4.1: build and read OASIS UBL 2.1, EN 16931, and Peppol BIS Billing 3.0 invoices, credit notes, and debit notes for Laravel for Rust.
 
-It aims to produce the same output as the PHP package on Laravel for Rust, and is tested against fixtures
-that PHP itself generates.
+Community package, not affiliated with Laravel.
 
-**Status:** in development, not released yet.
+<!-- kit:counts -->
+32 tests · 60 PHP fixtures · 2 fuzz targets (counted by `kit readme`)
+<!-- /kit:counts -->
 
 ## Quick start
 
-```toml
-[dependencies]
-laravel-rust-ubl-invoice = { git = "https://github.com/bowerbird-si/laravel-rust-ubl-invoice" }
+Add the crate from Git while pre-release:
+
+```shellscript
+cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice
 ```
+
+Build a UBL 2.1 invoice, serialize it to XML, and parse it back (compiled and run in CI from [quickstart.rs](crates/laravel-rust-ubl-invoice/examples/quickstart.rs)):
 
 ```rust
-//! Quick start: the README shows this program, and CI builds and runs it.
+use laravel_rust_ubl_invoice::{
+    AccountingParty, Address, Country, Generator, Invoice, InvoiceLine, Item, LegalMonetaryTotal,
+    Party, Price, Reader, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal, UblDate, UblError,
+    UnitCode,
+};
 
-fn main() {
-    println!("laravel-rust-ubl-invoice {}", laravel_rust_ubl_invoice::version());
+fn main() -> Result<(), UblError> {
+    let address = Address::new()
+        .with_street_name("Example Street 1")
+        .with_city_name("Exampleville")
+        .with_postal_zone("9999")
+        .with_country(Country::new().with_identification_code("BE"));
+
+    let supplier = AccountingParty::new().with_party(
+        Party::new()
+            .with_name("Acme Example BV")
+            .with_postal_address(address.clone()),
+    );
+
+    let customer = AccountingParty::new().with_party(
+        Party::new()
+            .with_name("Beta Example NV")
+            .with_postal_address(address),
+    );
+
+    let tax_scheme = TaxScheme::new().with_id("VAT");
+    let tax_total = TaxTotal::new().with_tax_amount(21.0).add_tax_sub_total(
+        TaxSubTotal::new()
+            .with_taxable_amount(100.0)
+            .with_tax_amount(21.0)
+            .with_tax_category(
+                TaxCategory::new()
+                    .with_id("S")
+                    .with_id_attributes(Vec::new())
+                    .with_percent(21.0)
+                    .with_tax_scheme(tax_scheme),
+            ),
+    );
+
+    let invoice = Invoice::new()
+        .with_id("INV-2026-0001")
+        .with_issue_date(UblDate::from_ymd(2026, 1, 15)?)
+        .with_due_date(UblDate::from_ymd(2026, 2, 14)?)
+        .with_accounting_supplier_party(supplier)
+        .with_accounting_customer_party(customer)
+        .with_tax_total(tax_total)
+        .with_legal_monetary_total(
+            LegalMonetaryTotal::new()
+                .with_line_extension_amount(100.0)
+                .with_tax_exclusive_amount(100.0)
+                .with_tax_inclusive_amount(121.0)
+                .with_payable_amount(121.0),
+        )
+        .with_invoice_lines(vec![
+            InvoiceLine::new()
+                .with_id("1")
+                .with_invoiced_quantity(1.0)
+                .with_unit_code(UnitCode::UNIT)
+                .with_line_extension_amount(100.0)
+                .with_item(Item::new().with_name("Monthly advisory"))
+                .with_price(Price::new().with_price_amount(100.0)),
+        ]);
+
+    let xml = Generator::invoice(&invoice, "EUR")?;
+    let parsed = Reader::new().parse_invoice(&xml)?;
+
+    assert_eq!(parsed.id(), Some("INV-2026-0001"));
+    Ok(())
 }
 ```
-
-The same program is [`crates/laravel-rust-ubl-invoice/examples/quickstart.rs`](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/blob/main/crates/laravel-rust-ubl-invoice/examples/quickstart.rs);
-CI builds and runs it.
 
 ## PHP parity
 
@@ -36,49 +101,61 @@ Follows [num-num/ubl-invoice](https://github.com/num-num/ubl-invoice) 2.4.1 (com
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 1 | 0 | 0 | 1 | 0 | 2026-12-15 |
+| full | 42 | 37 | 5 | 0 | 60 | 2026-12-15 |
 
-Fixtures are generated by PHP itself: PHP 8.4, num-num/ubl-invoice v2.4.1.
+Fixtures are generated by PHP itself: PHP 8.5, carbonphp/carbon-doctrine-types 3.2.1, doctrine/collections 2.6.0, doctrine/deprecations 1.2.0, nesbot/carbon 3.15.2, num-num/ubl-invoice v2.4.1, psr/clock 1.0.0, sabre/uri 3.1.0, sabre/xml 4.1.0, symfony/clock v8.2.0, symfony/polyfill-mbstring v1.44.1, symfony/polyfill-php84 v1.43.0, symfony/polyfill-time v1.42.0, symfony/translation v8.2.1, symfony/translation-contracts v3.8.1.
 
 Every ability is listed in [`parity.toml`](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/blob/main/parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
 
 ## Differences from PHP
 
-None yet. Every deliberate difference is listed here, with its reason.
+- **Bounded XML reader with DTD rejection (`reader.limits_and_dtd`):** `Reader` enforces configurable `ReaderLimits` (input bytes, element nesting depth, total elements, attributes per element, and text bytes) and rejects `<!DOCTYPE>` declarations and unknown XML entities instead of returning a `Sabre\Xml\Service`.
+- **DebitNote reading (`reader.parse_debit_note`):** `Reader` parses `cac:RequestedMonetaryTotal` (falling back to `cac:LegalMonetaryTotal`) and allows optional `cac:TaxTotal` so generated UBL 2.1 `DebitNote` documents round-trip cleanly.
+- **Round-trip field decoding (`reader.roundtrip_field_fixes`):** Missing `cbc:IssueTime` stays `None`, `<cbc:CopyIndicator>false</cbc:CopyIndicator>` parses as `Some(false)`, `LegalMonetaryTotal::payable_rounding_amount()` reads `cbc:PayableRoundingAmount`, line `unitCode` / `unitCodeListID` are read from quantity element attributes, and `DeliveryLocation`, `DeliveryParty`, `AccountingContact`, `Contact::id()`, `ProjectReference`, and `AdditionalItemProperty` are decoded into typed structs.
+- **No Doctrine helper (`reader.helper`):** `ReaderHelper` is not ported; XML is parsed directly into typed Rust structs.
+- **Attachment handling (`attachment.file_path`):** Supports in-memory bytes via `Attachment::from_bytes`, bounds local file reads by `GeneratorConfig::max_attachment_bytes` (disabled by default in the Laravel adapter), and detects MIME types via magic bytes and extensions rather than `libmagic`.
+- **No global mutable currency state:** Currency ID is passed per call or held on `UblInvoiceService`.
 
 ## Installation and configuration
 
-See the [guide](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/blob/main/docs/index.md).
+For framework-free usage, depend only on `laravel-rust-ubl-invoice-core`:
+
+```shellscript
+cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice-core
+```
+
+In a Laravel for Rust application, register `UblInvoiceServiceProvider` in `Application::configure()`. Configure defaults via `UBL_INVOICE_*` environment variables (`UBL_INVOICE_CURRENCY`, `UBL_INVOICE_MAX_XML_BYTES`, `UBL_INVOICE_MAX_DEPTH`, `UBL_INVOICE_MAX_ELEMENTS`, `UBL_INVOICE_MAX_ATTRIBUTES_PER_ELEMENT`, `UBL_INVOICE_MAX_TEXT_BYTES`, `UBL_INVOICE_ALLOW_FILE_ATTACHMENTS`, `UBL_INVOICE_MAX_ATTACHMENT_BYTES`). See [docs/reference.md](docs/reference.md) for details.
 
 ## Compatibility
 
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-ubl-invoice` | none | — | — | 1.99 |
+| `laravel-rust-ubl-invoice` | `laravel-rust` 0.3 | 0.3.0 | 0.3.0 | 1.99 |
+| `laravel-rust-ubl-invoice-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 
-<!-- kit:counts -->
-1 tests · 0 PHP fixtures (counted by `kit readme`)
-<!-- /kit:counts -->
+## Related packages
 
 <!-- kit:related -->
+## Related packages
+
+- [`laravel-go-ubl-invoice`](https://github.com/bowerbird-si/laravel-go-ubl-invoice): the Go version of this package.
 <!-- /kit:related -->
 
 ## Contributing
 
-Issues and pull requests are welcome, of any size: bug reports, failing test cases, docs fixes, new
-features. Contributions written with AI coding agents are welcome too; please say what you checked. Run
-`scripts/kit ci` before opening a pull request, and see [CONTRIBUTING.md](CONTRIBUTING.md). If you aren't
-sure, open an issue first.
+Contributions of every size are welcome, including AI-assisted ones. Please say what you checked in your pull request, run `scripts/kit ci` before opening it, and see [CONTRIBUTING.md](CONTRIBUTING.md). Open an issue first if you are unsure about a design change.
 
 ## Credits
 
-Based on [num-num/ubl-invoice](https://github.com/num-num/ubl-invoice). Its licence notice is in [NOTICE](NOTICE).
+Based on [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice) v2.4.1 (MIT). Third-party notices are kept in [NOTICE](NOTICE).
 
 ## Status and licence
 
-Maintenance status: active. MIT licensed, see [LICENSE](LICENSE).
+<!-- kit:status -->
+<!-- /kit:status -->
 
-Community package, not affiliated with Laravel.
+<!-- kit:license -->
+<!-- /kit:license -->

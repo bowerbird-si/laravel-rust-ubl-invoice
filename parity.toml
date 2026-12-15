@@ -5,17 +5,30 @@ schema = 1
 [upstream]
 package = "num-num/ubl-invoice"
 version = "2.4.1"
-commit = "30fc1d9a1a8bd347630052addd6405942a1f0103"     # the full commit SHA of that release
+commit = "30fc1d9a1a8bd347630052addd6405942a1f0103"
 license = "MIT"
 url = "https://github.com/num-num/ubl-invoice"
 
 [environment]
 # The normative PHP environment, pinned by digest. Fixtures generated elsewhere are not committed.
-image = "dunglas/frankenphp:1.13.1-php8.4-bookworm@sha256:433c1d21d37e256069cd65fbb475cc0d2f75240e49a20584712bbe155b033814"
-php = "8.4"
+image = "dunglas/frankenphp:1.13.1-php8.5-bookworm@sha256:0e36938ef0ec00d872c1cbadecf3fdcea15e445b9d86e0f2fc8ab07ed17686de"
+php = "8.5"
 
 [environment.packages]
+"carbonphp/carbon-doctrine-types" = "3.2.1"
+"doctrine/collections" = "2.6.0"
+"doctrine/deprecations" = "1.2.0"
+"nesbot/carbon" = "3.15.2"
 "num-num/ubl-invoice" = "v2.4.1"
+"psr/clock" = "1.0.0"
+"sabre/uri" = "3.1.0"
+"sabre/xml" = "4.1.0"
+"symfony/clock" = "v8.2.0"
+"symfony/polyfill-mbstring" = "v1.44.1"
+"symfony/polyfill-php84" = "v1.43.0"
+"symfony/polyfill-time" = "v1.42.0"
+"symfony/translation" = "v8.2.1"
+"symfony/translation-contracts" = "v3.8.1"
 
 [regenerate]
 setup = "install-php-extensions @composer >/dev/null"
@@ -23,19 +36,489 @@ command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
 [fixtures]
-count = 0
+count = 60
 source = "self"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-15
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
+# ---------------------------------------------------------------------------
+# Generator & XML serialization
+# ---------------------------------------------------------------------------
+
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of num-num/ubl-invoice"
-status = "planned"
+id = "generator.invoice"
+upstream = "Generator::invoice(Invoice $invoice, $currencyId = 'EUR')"
+status = "covered"
 core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::generator_is_thread_safe_across_concurrent_currencies",
+  "conformance/cases/write.json#write-invoice-simple",
+]
+
+[[ability]]
+id = "generator.credit_note"
+upstream = "Generator::creditNote(CreditNote $creditNote, $currencyId = 'EUR')"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-credit-note-simple",
+  "conformance/cases/write.json#write-credit-note-self-billing",
+]
+
+[[ability]]
+id = "generator.debit_note"
+upstream = "Generator::debitNote(DebitNote $debitNote, $currencyId = 'EUR')"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-debit-note-simple",
+]
+
+[[ability]]
+id = "generator.xml_escaping"
+upstream = "Sabre XML serialization escaping and formatting"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+]
+
+[[ability]]
+id = "invoice.ubl_version_and_headers"
+upstream = "Invoice header fields (UBLVersionID, CustomizationID, ProfileID, ID, CopyIndicator, IssueDate, IssueTime, DueDate, InvoiceTypeCode, Note, TaxPointDate, DocumentCurrencyCode, TaxCurrencyCode, BuyerReference, AccountingCostCode)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-invoice-ubl22-usd",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "profile.en16931_peppol_bis3"
+upstream = "EN 16931 and Peppol BIS Billing 3.0 full invoice profile serialization"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "credit_note.self_billing"
+upstream = "CreditNote with InvoiceTypeCode::SELF_BILLING_CREDIT_NOTE (261)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/write.json#write-credit-note-self-billing",
+  "conformance/cases/read.json#read-credit-note-self-billing",
+]
+
+# ---------------------------------------------------------------------------
+# Reader & XML deserialization
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "reader.parse_invoice"
+upstream = "Reader::ubl()->parse() for UBL Invoice"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/read.json#read-invoice-en16931-peppol-full",
+  "conformance/cases/read.json#read-xml-escaping-and-edge-cases",
+]
+
+[[ability]]
+id = "reader.parse_credit_note"
+upstream = "Reader::ubl()->parse() for UBL CreditNote"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/read.json#read-credit-note-simple",
+  "conformance/cases/read.json#read-credit-note-self-billing",
+]
+
+[[ability]]
+id = "reader.parse_debit_note"
+upstream = "Reader::ubl()->parse() for UBL DebitNote (cac:RequestedMonetaryTotal and cac:DebitNoteLine)"
+status = "diverged"
+core = true
+reason = "Reads cac:RequestedMonetaryTotal (falling back to cac:LegalMonetaryTotal) and optional cac:TaxTotal so generated UBL 2.1 DebitNote documents round-trip cleanly."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::typed_reader_methods_enforce_document_kind",
+  "conformance/cases/read.json#read-debit-note-simple",
+  "conformance/cases/read.json#read-debit-note-with-tax",
+]
+
+[[ability]]
+id = "reader.commodity_code_fallback"
+upstream = "CommodityClassification::xmlDeserialize() accepts cbc:ItemClassificationCode or legacy cbc:CommodityCode"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/read.json#read-ubl20-commodity-code-and-tax-currency",
+]
+
+[[ability]]
+id = "reader.limits_and_dtd"
+upstream = "Reader::ubl() XML parser configuration"
+status = "diverged"
+core = true
+reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attribute count, and text size) and rejects DOCTYPE declarations and unknown XML entity references instead of returning a Sabre\\Xml\\Service."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_xxe_doctype_and_external_entity",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_billion_laughs_entity_expansion",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_xml_bytes_limit",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_depth_limit",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_elements_limit",
+]
+
+[[ability]]
+id = "reader.helper"
+upstream = "ReaderHelper (getTag, getTagValue, getArrayValue on Doctrine ArrayCollection)"
+status = "diverged"
+core = false
+reason = "Parses XML directly through a bounded namespace-aware event reader into typed structs rather than exposing Doctrine ArrayCollection traversal helpers."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+]
+
+[[ability]]
+id = "reader.roundtrip_field_fixes"
+upstream = "Deserialization of optional IssueTime, CopyIndicator='false', PayableRoundingAmount, line unitCode attributes, DeliveryLocation/DeliveryParty, AccountingContact, Contact ID, ProjectReference, and AdditionalItemProperty"
+status = "diverged"
+core = false
+reason = "Leaves missing IssueTime as None, parses CopyIndicator 'false' as Some(false), reads cbc:PayableRoundingAmount into payable_rounding_amount, reads unitCode/unitCodeListID from quantity attributes, and decodes DeliveryLocation, DeliveryParty, AccountingContact, Contact ID, ProjectReference, and typed AdditionalItemProperty entries."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/read.json#read-invoice-en16931-peppol-full",
+  "conformance/cases/read.json#read-ubl20-commodity-code-and-tax-currency",
+]
+
+# ---------------------------------------------------------------------------
+# Parties, addresses, contacts, tax, payment, items, references & periods
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "model.parties_and_addresses"
+upstream = "AccountingParty, Party (with EndpointID 4-digit padding and PartyIdentification schemeID/schemeName), PayeeParty, Address, AddressLine, Country, Contact, LegalEntity, PartyTaxScheme"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+]
+
+[[ability]]
+id = "model.taxes_and_monetary_totals"
+upstream = "TaxTotal, TaxSubTotal, TaxCategory, ClassifiedTaxCategory, TaxScheme, LegalMonetaryTotal"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::tax_category_auto_derives_standard_and_zero_ids",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+]
+
+[[ability]]
+id = "model.payment_and_delivery"
+upstream = "PaymentMeans, PayeeFinancialAccount, FinancialInstitutionBranch, PaymentMandate, PaymentTerms, Delivery"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "settlement_period.serialize"
+upstream = "SettlementPeriod (StartDate, EndDate, DurationMeasure)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "conformance/cases/write.json#write-settlement-period-start-only",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "model.items_lines_and_allowances"
+upstream = "InvoiceLine, CreditNoteLine, DebitNoteLine, Item, AdditionalItemProperty, CommodityClassification, Price, AllowanceCharge"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "model.references_and_periods"
+upstream = "AdditionalDocumentReference, BillingReference, InvoiceDocumentReference, OrderReference, OrderLineReference, ContractDocumentReference, DespatchDocumentReference, ReceiptDocumentReference, OriginatorDocumentReference, ProjectReference, InvoicePeriod"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+]
+
+[[ability]]
+id = "attachment.file_path"
+upstream = "Attachment (filePath, base64Content, externalReference, getFilePathMimeType)"
+status = "diverged"
+core = true
+reason = "Supports inline bytes via Attachment::from_bytes, caps local file reads by GeneratorConfig::max_attachment_bytes (disabled by default in the Laravel adapter), and detects MIME types via magic bytes and file extensions rather than libmagic."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::generator_can_disable_and_bound_file_attachments",
+  "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::attachment_mime_detection_handles_magic_and_extensions",
+  "conformance/cases/write.json#write-attachment-file-path",
+]
+
+# ---------------------------------------------------------------------------
+# Validation rules (12 classes)
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "invoice.validate"
+upstream = "Invoice::validate() required-field checks"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-invoice-missing-id",
+  "conformance/cases/validation.json#validate-invoice-missing-issue-date",
+  "conformance/cases/validation.json#validate-invoice-missing-type-code",
+  "conformance/cases/validation.json#validate-invoice-missing-supplier",
+  "conformance/cases/validation.json#validate-invoice-missing-customer",
+  "conformance/cases/validation.json#validate-invoice-missing-lines",
+  "conformance/cases/validation.json#validate-invoice-missing-monetary-total",
+]
+
+[[ability]]
+id = "attachment.validate"
+upstream = "Attachment::validate()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-attachment-empty",
+  "conformance/cases/validation.json#validate-attachment-base64-no-mime",
+  "conformance/cases/validation.json#validate-attachment-missing-file",
+]
+
+[[ability]]
+id = "billing_reference.validate"
+upstream = "BillingReference::validate()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-billing-reference-missing-doc",
+]
+
+[[ability]]
+id = "invoice_document_reference.validate"
+upstream = "InvoiceDocumentReference::validate()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-invoice-doc-ref-missing-id",
+]
+
+[[ability]]
+id = "invoice_period.validate"
+upstream = "InvoicePeriod::validate()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-invoice-period-empty",
+]
+
+[[ability]]
+id = "order_line_reference.validate"
+upstream = "OrderLineReference::validate()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-order-line-ref-missing-id",
+]
+
+[[ability]]
+id = "party_tax_scheme.validate"
+upstream = "PartyTaxScheme::validate()"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-party-tax-scheme-missing-scheme",
+]
+
+[[ability]]
+id = "settlement_period.validate"
+upstream = "SettlementPeriod::validate() (BR-CO-19)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-settlement-period-empty",
+]
+
+[[ability]]
+id = "tax_category.validate"
+upstream = "TaxCategory::validate()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-tax-category-missing-id",
+]
+
+[[ability]]
+id = "classified_tax_category.validate"
+upstream = "ClassifiedTaxCategory::validate()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-classified-tax-category-missing-id",
+]
+
+[[ability]]
+id = "tax_subtotal.validate"
+upstream = "TaxSubTotal::validate()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-tax-subtotal-missing-taxable",
+  "conformance/cases/validation.json#validate-tax-subtotal-missing-tax",
+  "conformance/cases/validation.json#validate-tax-subtotal-missing-category",
+]
+
+[[ability]]
+id = "tax_total.validate"
+upstream = "TaxTotal::validate()"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::validation_rules_match_php_fixtures",
+  "conformance/cases/validation.json#validate-tax-total-missing-amount",
+]
+
+# ---------------------------------------------------------------------------
+# Number formatting, Schema, and Code lists
+# ---------------------------------------------------------------------------
+
+[[ability]]
+id = "number_formatter.format"
+upstream = "NumberFormatter::format($number, $decimals, $decimalSeparator, $thousandsSeparator)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::number_formatter_matches_php_fixtures",
+  "conformance/cases/number_formatter.json#nf-zero-auto",
+  "conformance/cases/number_formatter.json#nf-trailing-zeros-auto",
+  "conformance/cases/number_formatter.json#nf-round-two",
+  "conformance/cases/number_formatter.json#nf-custom-separators",
+]
+
+[[ability]]
+id = "schema.constants"
+upstream = "Schema::INVOICE, CREDITNOTE, DEBITNOTE, CBC, CAC"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-schema",
+]
+
+[[ability]]
+id = "codelist.invoice_type_code"
+upstream = "InvoiceTypeCode constants (7 UNCL1001 codes)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-invoice-type-code",
+]
+
+[[ability]]
+id = "codelist.uncl5305"
+upstream = "UNCL5305 constants (11 tax category codes)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-uncl5305",
+]
+
+[[ability]]
+id = "codelist.uncl4461"
+upstream = "UNCL4461 constants (82 payment means codes)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-uncl4461",
+]
+
+[[ability]]
+id = "codelist.unit_code"
+upstream = "UnitCode constants (16 UNECE Rec 20 unit codes)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-unit-code",
+]
+
+[[ability]]
+id = "codelist.eas_code"
+upstream = "EASCode constants (89 Peppol EAS scheme codes)"
+status = "covered"
+core = true
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-eas-code",
+]
+
+[[ability]]
+id = "codelist.icd_code"
+upstream = "ICDCode constants (233 ISO 6523 ICD scheme codes)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-icd-code",
+]
+
+[[ability]]
+id = "codelist.vat_exemption_code"
+upstream = "VatExemptionCode constants (57 CEF VATEX codes)"
+status = "covered"
+core = false
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::codelist_constants_match_php_fixtures",
+  "conformance/cases/codelists.json#codelist-vat-exemption-code",
+]

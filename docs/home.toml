@@ -1,0 +1,82 @@
+tagline = "Build and safely read OASIS UBL 2.1, EN 16931 and Peppol BIS Billing 3.0 invoices, credit notes and debit notes."
+lead = "Rust port of num-num/ubl-invoice v2.4.1 with byte-for-byte XML write parity, a bounded DTD-free XML reader, all seven UN/ECE and Peppol code lists, and a Laravel for Rust service provider and validation rule."
+install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice"
+
+[[feature]]
+title = "Byte-exact UBL 2.1 XML generation"
+text = "Generates Invoice, CreditNote, and DebitNote XML matching num-num/ubl-invoice v2.4.1 byte for byte with zero global mutable state."
+
+[[feature]]
+title = "Peppol BIS Billing 3.0 and EN 16931"
+text = "Supports participant endpoints (EASCode), VAT category attributes, exemption codes (VatExemptionCode), payment means, mandates, and billing references."
+
+[[feature]]
+title = "Bounded, DTD-free XML reader"
+text = "Rejects DOCTYPE declarations and unknown entities while enforcing limits on XML bytes, nesting depth, elements, attributes, and text."
+
+[[feature]]
+title = "Framework-free core crate"
+text = "Use laravel-rust-ubl-invoice-core directly in CLI tools or workers with only quick-xml and thiserror as runtime dependencies."
+
+[[feature]]
+title = "Laravel for Rust integration"
+text = "Registers UblInvoiceConfig, UblInvoiceService, and Reader via UblInvoiceServiceProvider, plus UblXmlRule for request validation."
+
+[[feature]]
+title = "495 standard code-list constants"
+text = "Ships typed constants for InvoiceTypeCode, UNCL5305, UNCL4461, UnitCode, EASCode, ICDCode, and VatExemptionCode."
+
+[[example]]
+title = "Generate and parse a UBL 2.1 invoice"
+lang = "rust"
+code = """
+use laravel_rust_ubl_invoice::{
+    AccountingParty, Generator, Invoice, InvoiceLine, Item, LegalMonetaryTotal, Party, Price,
+    Reader, UblDate, UblError,
+};
+
+fn main() -> Result<(), UblError> {
+    let invoice = Invoice::new()
+        .with_id("INV-2026-0001")
+        .with_issue_date(UblDate::from_ymd(2026, 1, 15)?)
+        .with_accounting_supplier_party(
+            AccountingParty::new().with_party(Party::new().with_name("Acme Example BV")),
+        )
+        .with_accounting_customer_party(
+            AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
+        )
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121.0))
+        .with_invoice_lines(vec![
+            InvoiceLine::new()
+                .with_id("1")
+                .with_invoiced_quantity(1.0)
+                .with_line_extension_amount(100.0)
+                .with_item(Item::new().with_name("Monthly advisory"))
+                .with_price(Price::new().with_price_amount(100.0)),
+        ]);
+
+    let xml = Generator::invoice(&invoice, "EUR")?;
+    let parsed = Reader::new().parse_invoice(&xml)?;
+    assert_eq!(parsed.id(), Some("INV-2026-0001"));
+    Ok(())
+}
+"""
+
+[[example]]
+title = "Validate inbound UBL XML in Laravel"
+lang = "rust"
+code = """
+use laravel::validation::{Rule, Rules};
+use laravel_rust_ubl_invoice::{ReaderLimits, UblDocumentKind, UblXmlRule};
+
+let rules = Rules::new().field(
+    "ubl_xml",
+    [
+        Rule::required(),
+        UblXmlRule::new()
+            .kind(UblDocumentKind::Invoice)
+            .limits(ReaderLimits::new().with_max_xml_bytes(2 * 1024 * 1024))
+            .into(),
+    ],
+);
+"""
