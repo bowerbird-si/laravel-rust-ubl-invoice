@@ -38,7 +38,7 @@ outputs = ["conformance/fixtures"]
 # The cases of the PHP package. `decimal.json` (77 cases) is a design vector the Rust and the Go port
 # share, named under `design` in the manifest, and is not counted; see conformance/README.md.
 [fixtures]
-count = 162
+count = 164
 source = "self"
 
 [parity]

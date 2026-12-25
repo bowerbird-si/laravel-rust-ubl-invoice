@@ -42,7 +42,7 @@ unintended filesystem reads during XML generation.
   excessive nesting depth, element floods, attribute floods, text-size limits, invalid UTF-8,
   non-finite numbers, text that is not a decimal, disabled file attachments, and the time to read
   a document that grows with its size.
-- `tests/conformance.rs` compares the reader with PHP's reader on 60 documents and the generator
+- `tests/conformance.rs` compares the reader with PHP's reader on 61 documents and the generator
   with PHP's generator on 46; `tests/xsd_order.rs` checks the order of the elements against the
   UBL 2.1 schemas; `tests/synthetic_data_scan.rs` finds no real identifier in the repository.
 - Committed fuzz targets (`fuzz/fuzz_targets/fuzz_parse_ubl.rs` and
