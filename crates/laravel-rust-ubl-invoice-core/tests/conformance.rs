@@ -490,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 56);
+    assert_eq!(cases.len(), 59);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -634,6 +634,16 @@ fn read_xml_matches_php_fixtures() {
                 "read-issue-date-empty" | "read-issue-date-absent" => {
                     assert_eq!(differences, ["/issue_date: port null against PHP \"2026-01-15\""]);
                 }
+                // PHP keeps the last of two tax categories in a tax subtotal; the port keeps the first.
+                "read-tax-subtotal-two-categories" => {
+                    assert_eq!(
+                        differences,
+                        [
+                            "/tax_total/tax_sub_totals/0/tax_category/id: port \"A\" against PHP \"S\"",
+                            "/tax_total/tax_sub_totals/0/tax_category/percent: port 10.0 against PHP 21",
+                        ]
+                    );
+                }
                 // The account of a payment mandate under the name of the schema: PHP reads none there.
                 "read-payment-mandate-payer-account" => {
                     assert_eq!(
@@ -657,6 +667,30 @@ fn read_xml_matches_php_fixtures() {
                 assert_eq!(invoice.tax_total(), None, "case {id}");
                 assert_eq!(invoice.issue_time(), None, "case {id}");
                 assert_eq!(invoice.invoice_lines().map(<[_]>::len), Some(1), "case {id}");
+            }
+            // The second cac:TaxTotal of a document in a tax currency is in the tax currency. The
+            // port keeps the first, as PHP does.
+            "read-tax-currency-second-total" => {
+                let UblDocument::Invoice(invoice) = parsed else {
+                    panic!("case {id}: expected Invoice");
+                };
+                let amount = Decimal::parse("21.00").unwrap();
+                assert_eq!(
+                    invoice.tax_total().and_then(|total| total.tax_amount()),
+                    Some(&amount),
+                    "case {id}"
+                );
+            }
+            // PHP throws a TypeError for two cac:OrderReference; the port keeps the first.
+            "read-order-reference-twice" => {
+                let UblDocument::Invoice(invoice) = parsed else {
+                    panic!("case {id}: expected Invoice");
+                };
+                assert_eq!(
+                    invoice.order_reference().and_then(|reference| reference.id()),
+                    Some("A"),
+                    "case {id}"
+                );
             }
             // PHP fails on a DebitNote that has cac:RequestedMonetaryTotal; the port reads it.
             "read-debit-note-simple" | "read-debit-note-with-tax" => {
