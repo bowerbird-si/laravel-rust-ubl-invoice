@@ -254,7 +254,7 @@ impl Ord for Decimal {
     }
 }
 
-fn is_xml_space(ch: char) -> bool {
+pub(crate) fn is_xml_space(ch: char) -> bool {
     matches!(ch, ' ' | '\t' | '\n' | '\r')
 }
 

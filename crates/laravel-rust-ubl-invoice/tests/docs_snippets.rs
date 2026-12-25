@@ -1,5 +1,6 @@
-//! The snippets of [docs/peppol-and-en16931.md](../../../docs/peppol-and-en16931.md), compiled and
-//! run: the statements of each block of the page are the statements of a function here.
+//! The snippets of [docs/peppol-and-en16931.md](../../../docs/peppol-and-en16931.md) and of "The
+//! currency" in [docs/getting-started.md](../../../docs/getting-started.md), compiled and run: the
+//! statements of each block are the statements of a function here.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use laravel_rust_ubl_invoice::{
@@ -17,9 +18,9 @@ fn parties() -> (AccountingParty, AccountingParty) {
 }
 
 /// The invoice of a snippet with everything a document needs around it.
-fn written(invoice: Invoice, parties: (AccountingParty, AccountingParty)) -> String {
+fn completed(invoice: Invoice, parties: (AccountingParty, AccountingParty)) -> Invoice {
     let (supplier, customer) = parties;
-    let invoice = invoice
+    invoice
         .with_id("INV-1")
         .with_issue_date(UblDate::from_ymd(2026, 1, 15).unwrap())
         .with_accounting_supplier_party(supplier)
@@ -30,8 +31,35 @@ fn written(invoice: Invoice, parties: (AccountingParty, AccountingParty)) -> Str
                 .with_id("1")
                 .with_line_extension_amount(Decimal::ZERO)
                 .with_item(Item::new().with_name("Advisory hours")),
-        ]);
-    Generator::invoice(&invoice, "EUR").unwrap()
+        ])
+}
+
+/// The XML that the generator writes for a completed invoice of a snippet, in EUR.
+fn written(invoice: Invoice, parties: (AccountingParty, AccountingParty)) -> String {
+    Generator::invoice(&completed(invoice, parties), "EUR").unwrap()
+}
+
+/// "The currency" of [docs/getting-started.md](../../../docs/getting-started.md): the statements
+/// of its block, on an invoice that is complete.
+#[test]
+fn the_currency_snippet() {
+    use laravel_rust_ubl_invoice::{Generator, Invoice, UblError};
+
+    /// Writes an invoice in USD: its amounts and its document currency say so.
+    pub fn invoice_in_usd(invoice: Invoice) -> Result<String, UblError> {
+        let invoice = invoice.with_document_currency_code("USD");
+        Generator::invoice(&invoice, "USD")
+    }
+
+    let xml = invoice_in_usd(completed(Invoice::new(), parties())).unwrap();
+    assert!(xml.contains("<cbc:DocumentCurrencyCode>USD</cbc:DocumentCurrencyCode>"));
+    assert!(xml.contains(r#"<cbc:PayableAmount currencyID="USD">0.00</cbc:PayableAmount>"#));
+    assert!(!xml.contains(r#"currencyID="EUR""#), "{xml}");
+
+    // The currency argument alone does not set the document currency: EUR there, USD on the amounts.
+    let xml = Generator::invoice(&completed(Invoice::new(), parties()), "USD").unwrap();
+    assert!(xml.contains("<cbc:DocumentCurrencyCode>EUR</cbc:DocumentCurrencyCode>"));
+    assert!(xml.contains(r#"<cbc:PayableAmount currencyID="USD">0.00</cbc:PayableAmount>"#));
 }
 
 /// The invoice of a snippet with a tax total around its tax category. The generator requires the

@@ -6,6 +6,7 @@ use quick_xml::events::{BytesStart, Event};
 use quick_xml::name::{NamespaceError, ResolveResult};
 use quick_xml::{NsReader, XmlVersion};
 
+use crate::decimal::is_xml_space;
 use crate::model::{
     AccountingParty, AdditionalDocumentReference, AdditionalItemProperty, Address, AddressLine,
     AllowanceCharge, Attachment, BillingReference, ClassifiedTaxCategory, CommodityClassification, Contact,
@@ -29,10 +30,11 @@ pub const DEFAULT_MAX_ELEMENTS: usize = 100_000;
 pub const DEFAULT_MAX_ATTRIBUTES_PER_ELEMENT: usize = 64;
 /// Default maximum cumulative text/CDATA bytes stored while parsing (10 MiB).
 pub const DEFAULT_MAX_TEXT_BYTES: usize = 10 * 1024 * 1024;
-/// Maximum namespace declarations in one document (`256`), whichever element declares them. A
-/// document has a handful. The declarations of an element are among its attributes, and this caps
-/// the bindings a lookup of a namespace walks, so that the time to read grows with the size of the
-/// document only.
+/// Maximum namespace declarations in scope at one time (`256`): the declarations of an element and of
+/// every element that contains it. A document has a handful in scope, whatever their number in all:
+/// some libraries declare a namespace again on every element. The declarations of an element are among
+/// its attributes, and this caps the bindings a lookup of a namespace walks, so that the time to read
+/// grows with the size of the document only.
 pub const MAX_NAMESPACE_DECLARATIONS: usize = 256;
 
 /// Safety limits enforced by [`Reader`] on untrusted XML input.
@@ -269,8 +271,11 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
     let mut total_elements: usize = 0;
     let mut total_text_bytes: usize = 0;
     let mut first_event = true;
-    // The namespace declarations of the whole document.
-    let mut declarations: usize = 0;
+    // The namespace declarations in scope: those of the open elements. A lookup of a name walks all
+    // of them.
+    let mut in_scope: usize = 0;
+    // The declarations of each open element, to take out of the scope when the element closes.
+    let mut open_declarations: Vec<usize> = Vec::new();
     // Text and references that follow each other form one text node, as in PHP's parser.
     let mut pending = String::new();
 
@@ -295,12 +300,15 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
         let offset = error_offset(&reader);
         // The namespace is copied out so that the reader can be used again while the element is built,
         // and the declarations of the element are counted before its name is looked up among them.
-        let namespace = match &event {
+        let (namespace, declared) = match &event {
             Event::Start(e) | Event::Empty(e) => {
-                check_declarations(e, &mut declarations, limits)?;
-                namespace_of(&reader, reader.resolver().resolve_element(e.name()).0)?
+                let declared = check_declarations(e, in_scope, limits)?;
+                (
+                    namespace_of(&reader, reader.resolver().resolve_element(e.name()).0)?,
+                    declared,
+                )
             }
-            _ => String::new(),
+            _ => (String::new(), 0),
         };
         let at_start = first_event;
         first_event = false;
@@ -339,7 +347,10 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                     offset,
                 )?;
                 stack.push(node);
+                in_scope = in_scope.saturating_add(declared);
+                open_declarations.push(declared);
             }
+            // An empty element declares for itself only.
             Event::Empty(e) => {
                 flush!(offset);
                 let mut node = start_node(
@@ -366,6 +377,7 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                 let Some(finished) = stack.pop() else {
                     return Err(parse_error(&reader, CLOSING_TAG_WITHOUT_OPENING));
                 };
+                in_scope = in_scope.saturating_sub(open_declarations.pop().unwrap_or(0));
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(finished);
                 } else if root.is_none() {
@@ -402,7 +414,7 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                 let name = e
                     .xml_content(XmlVersion::Implicit1_0)
                     .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
-                let resolved = resolve_xml_entity(&name)?;
+                let resolved = resolve_xml_entity(&name, offset)?;
                 hold_text(
                     &mut stack,
                     &mut pending,
@@ -454,7 +466,7 @@ fn xml_error(reader: &NsReader<&[u8]>, error: impl Into<quick_xml::Error>) -> Ub
         Error::Encoding(_) => "the input is not UTF-8 text",
         Error::Escape(_) => "malformed entity or character reference",
         Error::Namespace(NamespaceError::UnknownPrefix(_)) => UNDECLARED_PREFIX,
-        // The parser takes at most `MAX_NAMESPACE_DECLARATIONS` declarations on one element.
+        // The parser has a limit of its own on the declarations of one element: it is this cap.
         Error::Namespace(NamespaceError::TooManyDeclarations(_)) => {
             return UblError::LimitExceeded {
                 kind: LimitKind::MaxNamespaceDeclarations,
@@ -482,13 +494,11 @@ fn parse_error(reader: &NsReader<&[u8]>, reason: &str) -> UblError {
     UblError::XmlParse(format!("{reason} (byte {})", error_offset(reader)))
 }
 
-/// Counts the namespace declarations of an element before its name is looked up among them. They are
-/// attributes of the element, and the declarations of the whole document are capped.
-fn check_declarations(
-    e: &BytesStart<'_>,
-    declarations: &mut usize,
-    limits: ReaderLimits,
-) -> Result<(), UblError> {
+/// Counts the namespace declarations of an element before its name is looked up among them, and
+/// gives the count. They are attributes of the element, so there may be no more of them than an
+/// element may have attributes. With `in_scope`, the declarations of the open elements, they may not
+/// be more than [`MAX_NAMESPACE_DECLARATIONS`].
+fn check_declarations(e: &BytesStart<'_>, in_scope: usize, limits: ReaderLimits) -> Result<usize, UblError> {
     let mut count: usize = 0;
     for attribute in e.attributes().with_checks(false) {
         // One that does not parse is refused when the node is built.
@@ -497,23 +507,22 @@ fn check_declarations(
         };
         let key = attribute.key.as_ref();
         if key == b"xmlns" || key.starts_with(b"xmlns:") {
-            count = count.saturating_add(1);
-            if count > limits.max_attributes_per_element {
+            count += 1;
+            if in_scope.saturating_add(count) > MAX_NAMESPACE_DECLARATIONS {
                 return Err(UblError::LimitExceeded {
-                    kind: LimitKind::MaxAttributesPerElement,
-                    limit: limits.max_attributes_per_element,
+                    kind: LimitKind::MaxNamespaceDeclarations,
+                    limit: MAX_NAMESPACE_DECLARATIONS,
                 });
             }
         }
     }
-    *declarations = declarations.saturating_add(count);
-    if *declarations > MAX_NAMESPACE_DECLARATIONS {
+    if count > limits.max_attributes_per_element {
         return Err(UblError::LimitExceeded {
-            kind: LimitKind::MaxNamespaceDeclarations,
-            limit: MAX_NAMESPACE_DECLARATIONS,
+            kind: LimitKind::MaxAttributesPerElement,
+            limit: limits.max_attributes_per_element,
         });
     }
-    Ok(())
+    Ok(count)
 }
 
 /// The namespace URI of an element as the reader resolved it; an undeclared prefix is an error.
@@ -608,7 +617,7 @@ fn build_xml_node(
             .normalized_value(XmlVersion::Implicit1_0)
             .map_err(|error| xml_error(reader, error))?
             .into_owned();
-        check_characters(&val)?;
+        check_characters(&val, offset)?;
         *total_text_bytes = total_text_bytes
             .saturating_add(key.len())
             .saturating_add(val.len());
@@ -669,7 +678,7 @@ fn hold_text(
     if text.is_empty() {
         return Ok(());
     }
-    check_characters(text)?;
+    check_characters(text, offset)?;
     *total_text_bytes = total_text_bytes.saturating_add(text.len());
     if *total_text_bytes > limits.max_text_bytes {
         return Err(UblError::LimitExceeded {
@@ -740,7 +749,7 @@ fn hold_cdata(
     if text.is_empty() || text.bytes().all(is_blank) {
         return Ok(());
     }
-    check_characters(text)?;
+    check_characters(text, offset)?;
     *total_text_bytes = total_text_bytes.saturating_add(text.len());
     if *total_text_bytes > limits.max_text_bytes {
         return Err(UblError::LimitExceeded {
@@ -759,45 +768,51 @@ const fn is_blank(byte: u8) -> bool {
     matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-fn check_characters(text: &str) -> Result<(), UblError> {
+fn check_characters(text: &str, offset: u64) -> Result<(), UblError> {
     if text
         .chars()
         .any(|ch| matches!(u32::from(ch), 0x00..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F | 0xFFFE | 0xFFFF))
     {
-        return Err(UblError::XmlParse(FORBIDDEN_CHARACTER.to_owned()));
+        return Err(UblError::XmlParse(format!(
+            "{FORBIDDEN_CHARACTER} (byte {offset})"
+        )));
     }
     Ok(())
 }
 
-fn resolve_xml_entity(name: &str) -> Result<String, UblError> {
-    match name {
-        "amp" => Ok("&".to_owned()),
-        "lt" => Ok("<".to_owned()),
-        "gt" => Ok(">".to_owned()),
-        "quot" => Ok("\"".to_owned()),
-        "apos" => Ok("'".to_owned()),
-        // A reference holds digits only: a sign, as in `&#+65;`, is not of the form.
-        _ if name.starts_with('#') && name[1..].bytes().all(|byte| byte.is_ascii_digit()) => {
-            let code = name[1..]
-                .parse::<u32>()
-                .map_err(|_| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
-            if matches!(code, 0x0B | 0x0C) || (0x0E..=0x1F).contains(&code) {
-                return Err(UblError::XmlParse(INVALID_REFERENCE.to_owned()));
+/// Resolves one of the five entities of XML or a character reference. An error names the byte
+/// offset and never the reference: a character reference that is not of the form, as `&#+65;` and
+/// `&#xZ;` are, is not an entity either.
+fn resolve_xml_entity(name: &str, offset: u64) -> Result<String, UblError> {
+    let code = match name {
+        "amp" => return Ok("&".to_owned()),
+        "lt" => return Ok("<".to_owned()),
+        "gt" => return Ok(">".to_owned()),
+        "quot" => return Ok("\"".to_owned()),
+        "apos" => return Ok("'".to_owned()),
+        // A decimal reference holds digits only, as `&#65;`: a sign, as in `&#+65;`, is not of the form.
+        _ => {
+            let Some(digits) = name.strip_prefix('#') else {
+                return Err(UblError::XmlParse(format!("{UNKNOWN_ENTITY} (byte {offset})")));
+            };
+            let invalid = || UblError::XmlParse(format!("{INVALID_REFERENCE} (byte {offset})"));
+            match digits.strip_prefix('x') {
+                Some(hex) if !hex.is_empty() && hex.bytes().all(|byte| byte.is_ascii_hexdigit()) => {
+                    u32::from_str_radix(hex, 16).map_err(|_| invalid())?
+                }
+                None if !digits.is_empty() && digits.bytes().all(|byte| byte.is_ascii_digit()) => {
+                    digits.parse::<u32>().map_err(|_| invalid())?
+                }
+                _ => return Err(invalid()),
             }
-            let ch = char::from_u32(code).ok_or_else(|| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
-            Ok(ch.to_string())
         }
-        _ if name.starts_with("#x") && name[2..].bytes().all(|byte| byte.is_ascii_hexdigit()) => {
-            let code = u32::from_str_radix(&name[2..], 16)
-                .map_err(|_| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
-            if matches!(code, 0x0B | 0x0C) || (0x0E..=0x1F).contains(&code) {
-                return Err(UblError::XmlParse(INVALID_REFERENCE.to_owned()));
-            }
-            let ch = char::from_u32(code).ok_or_else(|| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
-            Ok(ch.to_string())
-        }
-        _ => Err(UblError::XmlParse(UNKNOWN_ENTITY.to_owned())),
+    };
+    let invalid = || UblError::XmlParse(format!("{INVALID_REFERENCE} (byte {offset})"));
+    // XML 1.0 has no character of these values: a reference may not write one.
+    if matches!(code, 0x0B | 0x0C) || (0x0E..=0x1F).contains(&code) {
+        return Err(invalid());
     }
+    char::from_u32(code).map(|ch| ch.to_string()).ok_or_else(invalid)
 }
 
 /// Reads `cbc:$tag` of `node` as a date. An error names the element and never quotes its text.
@@ -831,7 +846,7 @@ fn number_value(text: &str, tag: &str) -> Result<Decimal, UblError> {
 fn integer_field(node: &XmlNode, tag: &'static str) -> Result<Option<i32>, UblError> {
     node.child_text(Schema::CBC_NS, tag)
         .map(|text| {
-            text.trim()
+            text.trim_matches(is_xml_space)
                 .parse::<i32>()
                 .map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a whole number")))
         })
@@ -843,7 +858,7 @@ fn integer_field(node: &XmlNode, tag: &'static str) -> Result<Option<i32>, UblEr
 /// absent, where PHP takes any other non-empty text as `true`.
 fn bool_field(node: &XmlNode, tag: &'static str) -> Result<Option<bool>, UblError> {
     node.child_text(Schema::CBC_NS, tag)
-        .map(|text| match text.trim() {
+        .map(|text| match text.trim_matches(is_xml_space) {
             "true" | "1" => Ok(true),
             "false" | "0" => Ok(false),
             _ => Err(UblError::XmlParse(format!("cbc:{tag} is not true or false"))),
@@ -949,7 +964,7 @@ fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
     }
     inv.allowance_charges = Some(acs);
 
-    if let Some(el) = node.child(Schema::CAC_NS, "TaxTotal") {
+    if let Some(el) = tax_total_of(node) {
         inv.tax_total = Some(parse_tax_total(el)?);
     }
     if let Some(el) = node.child(Schema::CAC_NS, "LegalMonetaryTotal") {
@@ -963,6 +978,25 @@ fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
     inv.invoice_lines = Some(lines);
 
     Ok(inv)
+}
+
+/// The tax total of a document. A document in a tax currency has two `cac:TaxTotal`, one in the
+/// document currency and one in the tax currency, and nothing in UBL says which comes first: of more
+/// than one, the first whose amount is in the document currency is the one, and otherwise the first.
+fn tax_total_of(node: &XmlNode) -> Option<&XmlNode> {
+    let mut totals = node.children_named(Schema::CAC_NS, "TaxTotal");
+    let first = totals.next()?;
+    let document_currency = || node.child_text(Schema::CBC_NS, "DocumentCurrencyCode");
+    Some(
+        totals
+            .find(|total| {
+                total
+                    .child(Schema::CBC_NS, "TaxAmount")
+                    .and_then(|amount| amount.attr("currencyID"))
+                    == document_currency()
+            })
+            .unwrap_or(first),
+    )
 }
 
 fn parse_credit_note(node: &XmlNode) -> Result<CreditNote, UblError> {

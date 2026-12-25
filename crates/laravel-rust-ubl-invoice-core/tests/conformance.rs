@@ -490,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 59);
+    assert_eq!(cases.len(), 60);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -633,6 +633,17 @@ fn read_xml_matches_php_fixtures() {
                 }
                 "read-issue-date-empty" | "read-issue-date-absent" => {
                     assert_eq!(differences, ["/issue_date: port null against PHP \"2026-01-15\""]);
+                }
+                // The total in the tax currency comes first: PHP keeps it; the port keeps the total in the
+                // document currency.
+                "read-tax-currency-foreign-total-first" => {
+                    assert_eq!(
+                        differences,
+                        [
+                            "/tax_total/tax_amount: port 21.0 against PHP 230",
+                            "/tax_total/tax_sub_totals: 1 against 0 items",
+                        ]
+                    );
                 }
                 // PHP keeps the last of two tax categories in a tax subtotal; the port keeps the first.
                 "read-tax-subtotal-two-categories" => {
