@@ -246,17 +246,43 @@ impl NamespaceUri {
         }
     }
 
-    /// The namespace a declaration binds to.
-    fn of(uri: &str) -> Self {
+    /// The namespace of UBL that a name is, or none for a name that is no namespace; nothing for
+    /// any other name.
+    fn of(uri: &str) -> Option<Self> {
         match uri {
-            "" => Self::None,
-            Schema::INVOICE_NS => Self::Invoice,
-            Schema::CREDITNOTE_NS => Self::CreditNote,
-            Schema::DEBITNOTE_NS => Self::DebitNote,
-            Schema::CAC_NS => Self::CommonAggregate,
-            Schema::CBC_NS => Self::CommonBasic,
-            other => Self::Other(Arc::from(other)),
+            "" => Some(Self::None),
+            Schema::INVOICE_NS => Some(Self::Invoice),
+            Schema::CREDITNOTE_NS => Some(Self::CreditNote),
+            Schema::DEBITNOTE_NS => Some(Self::DebitNote),
+            Schema::CAC_NS => Some(Self::CommonAggregate),
+            Schema::CBC_NS => Some(Self::CommonBasic),
+            _ => None,
         }
+    }
+
+    /// The namespace a declaration binds to. A name that is in scope already is the one it is
+    /// there, so that two namespaces are compared by what they are and never by the bytes of their
+    /// names: a declaration costs at most one comparison with every binding in scope, for the bytes
+    /// the document wrote for it.
+    fn declared(uri: &str, in_scope: &[Binding]) -> Self {
+        if let Some(known) = Self::of(uri) {
+            return known;
+        }
+        in_scope
+            .iter()
+            .rev()
+            .find(|binding| binding.namespace == uri)
+            .map(|binding| binding.namespace.clone())
+            .unwrap_or_else(|| Self::Other(Arc::from(uri)))
+    }
+}
+
+/// Whether two namespaces are one: the kind for a namespace of UBL, the one allocation for any
+/// other. Two declarations of one name share that allocation while both are in scope.
+fn same_namespace(a: &NamespaceUri, b: &NamespaceUri) -> bool {
+    match (a, b) {
+        (NamespaceUri::Other(a), NamespaceUri::Other(b)) => Arc::ptr_eq(a, b),
+        (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
     }
 }
 
@@ -724,7 +750,7 @@ fn declare(bindings: &mut Vec<Binding>, prefix: &str, uri: &str, offset: u64) ->
     }
     bindings.push(Binding {
         prefix: Arc::from(prefix),
-        namespace: NamespaceUri::of(uri),
+        namespace: NamespaceUri::declared(uri, bindings),
     });
     Ok(())
 }
@@ -839,7 +865,8 @@ fn read_tag(
     // The declarations of an element are in scope over its whole start tag: a declaration may come
     // after an attribute that uses its prefix, as libxml and the namespace recommendation read it.
     // Two attributes may not have one name in one namespace, whatever prefixes write them: PHP's
-    // parser refuses that, as the namespace recommendation does.
+    // parser refuses that, as the namespace recommendation does. The name is compared first; the
+    // namespace then by what it is, never by the bytes of its name, which a document may make long.
     let mut expanded: Vec<(&NamespaceUri, &str)> = Vec::new();
     for (prefix, local) in &prefixed {
         let Some(namespace) = lookup(bindings, prefix) else {
@@ -847,7 +874,7 @@ fn read_tag(
         };
         if expanded
             .iter()
-            .any(|(seen, name)| *seen == namespace && *name == local.as_str())
+            .any(|(seen, name)| *name == local.as_str() && same_namespace(seen, namespace))
         {
             return Err(xml_error_at(ATTRIBUTE_TWICE, offset));
         }
@@ -1962,9 +1989,7 @@ fn parse_price(node: &XmlNode) -> Result<Price, UblError> {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Arc;
-
-    use super::{NamespaceUri, XmlNode, parse_bounded_tree};
+    use super::{NamespaceUri, XmlNode, parse_bounded_tree, same_namespace};
     use crate::{LimitKind, Reader, ReaderLimits, UblError};
 
     impl XmlNode {
@@ -1973,13 +1998,10 @@ mod tests {
             &self.children
         }
 
-        /// Whether two elements share one namespace: the kind for a UBL namespace, the one
-        /// allocation for any other.
-        pub(super) fn same_namespace_allocation(&self, other: &XmlNode) -> bool {
-            match (&self.namespace, &other.namespace) {
-                (NamespaceUri::Other(a), NamespaceUri::Other(b)) => Arc::ptr_eq(a, b),
-                (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
-            }
+        /// Whether two elements are in one namespace, by what it is and not by the bytes of its
+        /// name.
+        pub(super) fn in_one_namespace(&self, other: &XmlNode) -> bool {
+            same_namespace(&self.namespace, &other.namespace)
         }
 
         /// Whether the element is in a UBL namespace, which no element holds a copy of.
@@ -2002,13 +2024,16 @@ mod tests {
         r#" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2""#,
     );
 
-    /// No element owns a copy of the namespace URI of its declaration: elements in one namespace of a
-    /// megabyte share one allocation, and the UBL namespaces are a kind.
+    /// No element owns a copy of the namespace name of its declaration: elements in one namespace of
+    /// a megabyte share one allocation, the namespaces of UBL are a kind, and a declaration of a name
+    /// that is in scope already is that namespace and not another allocation of the same bytes. Only
+    /// another name is another namespace.
     #[test]
     fn elements_share_the_namespace_of_their_declaration() {
         let long = format!("urn:x:{}", "a".repeat(1_000_000));
         let xml = format!(
-            "{HEAD} xmlns:p=\"{long}\">{}<p:a xmlns:p=\"urn:other\"/><cbc:Note/></Invoice>",
+            "{HEAD} xmlns:p=\"{long}\">{}<p:a xmlns:p=\"{long}\"/><p:b xmlns:q=\"{long}\" q:a=\"1\"/>\
+             <cbc:Note/><p:c xmlns:p=\"urn:other\"/></Invoice>",
             "<p:a/>".repeat(2_000)
         );
         let root = parse_bounded_tree(&xml, ReaderLimits::new()).expect("the document is read");
@@ -2017,15 +2042,18 @@ mod tests {
             "the root is in the UBL invoice namespace"
         );
         let children = root.test_children();
-        assert_eq!(children.len(), 2_002);
-        assert!(children[0].same_namespace_allocation(&children[1_999]));
+        assert_eq!(children.len(), 2_004);
+        assert!(children[0].in_one_namespace(&children[1_999]));
         assert!(
             !children[0].in_ubl_namespace(),
-            "not a UBL namespace: the shared allocation"
+            "not a namespace of UBL: the shared allocation"
         );
-        // A declaration of another element is another binding, even for a name it shares.
-        assert!(!children[0].same_namespace_allocation(&children[2_000]));
-        assert!(children[2_001].in_ubl_namespace());
+        // The same name declared again, on another element and under another prefix: one namespace.
+        assert!(children[0].in_one_namespace(&children[2_000]));
+        assert!(children[0].in_one_namespace(&children[2_001]));
+        assert!(children[2_002].in_ubl_namespace());
+        // Another name is another namespace.
+        assert!(!children[0].in_one_namespace(&children[2_003]));
     }
 
     /// The name and the value of a namespace declaration are text of the document, and count towards

@@ -348,6 +348,7 @@ tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_elements_limit",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::namespace_declarations_are_attributes_and_are_capped",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_grows_with_declarations",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_does_not_depend_on_the_length_of_a_namespace_name",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_grows_with_the_document",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::parse_errors_name_a_byte_offset",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reference_and_cdata_outside_the_root_are_refused",

@@ -222,6 +222,19 @@ fn two_attributes_may_not_have_one_name_in_one_namespace() {
         "<cbc:ID xmlns:p=\"u:x\" xmlns:q=\"u:x\" p:a=\"1\" q:a=\"2\">INV-1</cbc:ID>",
     ));
     assert!(error.starts_with(twice), "got {error}");
+    // Two declarations of one long name, and of two that differ in the last byte: the attributes are
+    // compared by what the namespaces are, which tells the two apart.
+    for (other, reason) in [("", twice), ("b", "")] {
+        let long = "a".repeat(100_000);
+        let xml =
+            format!("{ROOT} xmlns:p=\"urn:x:{long}\" xmlns:q=\"urn:x:{long}{other}\" p:a=\"1\" q:a=\"2\"/>");
+        if reason.is_empty() {
+            parse(&xml).expect("two namespaces that differ in one byte are two");
+        } else {
+            let error = refused(&xml);
+            assert!(error.starts_with(reason), "got {error}");
+        }
+    }
     // Another name in one namespace, one name in two namespaces, and a name without a prefix,
     // which is in no namespace.
     for attributes in [

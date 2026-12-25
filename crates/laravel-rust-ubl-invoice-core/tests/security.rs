@@ -541,6 +541,51 @@ fn reading_time_grows_with_declarations() {
     );
 }
 
+/// A document whose namespace names are long: two declarations of 4 MB, the same name or two that
+/// differ in their last byte, and elements with 32 attributes in each of the two namespaces. Two
+/// namespaces are compared by what they are and never by the bytes of their names: 200 of these
+/// elements cost under a second over the declarations alone, where a comparison of the bytes for
+/// every pair of attributes cost 17 seconds, and ten times the elements take less than forty times
+/// as long.
+#[test]
+fn reading_time_does_not_depend_on_the_length_of_a_namespace_name() {
+    const CBC: &str = "urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2";
+    let name = "a".repeat(4 * 1024 * 1024);
+    let attributes = (1..=32)
+        .map(|i| format!(" p:a{i}=\"x\" q:b{i}=\"x\""))
+        .collect::<String>();
+    let element = format!("<cbc:Note{attributes}/>");
+    for (p, q) in [("a", "a"), ("a", "b")] {
+        let document = |elements: usize| {
+            format!(
+                "{ROOT} xmlns:cbc=\"{CBC}\" xmlns:p=\"urn:x:{name}{p}\" xmlns:q=\"urn:x:{name}{q}\">{element}\
+                 {}</Invoice>",
+                element.repeat(elements)
+            )
+        };
+        let read = |elements: usize| {
+            let xml = document(elements);
+            assert!(xml.len() < 10 * 1024 * 1024, "{} bytes", xml.len());
+            let start = std::time::Instant::now();
+            std::hint::black_box(Reader::new().parse(&xml).expect("the document is read"));
+            start.elapsed()
+        };
+        // The declarations alone, and 200 elements more.
+        let alone = read(0);
+        let heavy = read(200);
+        assert!(
+            heavy.saturating_sub(alone) < std::time::Duration::from_secs(1),
+            "200 elements with 64 attributes in namespaces of 4 MB took {heavy:?} against {alone:?} for the declarations alone"
+        );
+        let small = read(100);
+        let large = read(1_000);
+        assert!(
+            large.as_secs_f64() < 40.0 * small.as_secs_f64(),
+            "ten times the elements took {large:?} against {small:?}"
+        );
+    }
+}
+
 /// A character reference and a CDATA section outside the root element are markup, which is allowed
 /// only inside it. A comment, a processing instruction and plain whitespace are allowed there.
 #[test]
