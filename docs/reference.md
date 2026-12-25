@@ -58,6 +58,8 @@ The generator writes the children of every element in the order of the UBL 2.1 s
 
 `tests/required_children.rs` goes through the schemas once more: for every element with a required child that the port writes, it checks that the port refuses a document without it or always writes it.
 
+The generator checks the elements and their attributes, not the range of a value. An amount of more digits than the schema's type accepts is written, as PHP writes it: `Decimal::parse("15000000000000000000000000.00")` is a valid decimal here and not under the schema.
+
 The namespaces are those of UBL: `urn:oasis:names:specification:ubl:schema:xsd:Invoice-2` for an invoice, with `CommonBasicComponents-2` and `CommonAggregateComponents-2`.
 
 ## Code lists
