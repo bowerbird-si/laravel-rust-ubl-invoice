@@ -18,6 +18,8 @@ pub enum LimitKind {
     MaxTextBytes,
     /// File-based attachment exceeded `GeneratorConfig::max_attachment_bytes`.
     MaxAttachmentBytes,
+    /// Namespace declarations in the document exceeded [`crate::MAX_NAMESPACE_DECLARATIONS`].
+    MaxNamespaceDeclarations,
 }
 
 impl fmt::Display for LimitKind {
@@ -29,6 +31,7 @@ impl fmt::Display for LimitKind {
             Self::MaxAttributesPerElement => f.write_str("maximum attributes per element"),
             Self::MaxTextBytes => f.write_str("maximum XML text size"),
             Self::MaxAttachmentBytes => f.write_str("maximum attachment file size"),
+            Self::MaxNamespaceDeclarations => f.write_str("maximum namespace declarations"),
         }
     }
 }

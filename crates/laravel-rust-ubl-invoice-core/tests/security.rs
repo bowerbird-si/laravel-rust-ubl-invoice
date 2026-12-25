@@ -2,8 +2,8 @@
 
 use laravel_rust_ubl_invoice_core::{
     AccountingParty, AdditionalDocumentReference, Attachment, Decimal, Generator, GeneratorConfig, Invoice,
-    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, Party, Price, Reader, ReaderLimits, TaxCategory,
-    TaxScheme, TaxSubTotal, TaxTotal, UblDate, UblError, base64,
+    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, MAX_NAMESPACE_DECLARATIONS, Party, Price, Reader,
+    ReaderLimits, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal, UblDate, UblDocument, UblError, base64,
 };
 
 #[test]
@@ -374,6 +374,307 @@ fn attribute_errors_name_the_element() {
         assert_eq!(
             write(attributes).expect_err("refused").to_string(),
             format!("{refused} {expected}")
+        );
+    }
+}
+
+const ROOT: &str = "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"";
+
+/// An invoice with `inner` as the children of its root.
+fn invoice_with(inner: &str) -> String {
+    format!(
+        "{ROOT} xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\" \
+         xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">{inner}</Invoice>"
+    )
+}
+
+/// `count` namespace declarations, ` xmlns:p1="urn:p1"` and so on.
+fn declarations(count: usize) -> String {
+    (1..=count).map(|i| format!(" xmlns:p{i}=\"urn:p{i}\"")).collect()
+}
+
+/// A wrapper element with the default namespace and 63 more declarations: 64 attributes.
+fn wrapper() -> String {
+    format!(
+        "<cac:InvoicePeriod xmlns=\"urn:x\"{}{}/>",
+        declarations(63),
+        declarations(0)
+    )
+}
+
+/// A document with the most declarations the limits allow: 64 on the root and 64 on each of three
+/// wrappers, 256 in all. Then `notes` notes whose 61 attributes use prefixes the root declared, so
+/// that every lookup starts at the back of all of them.
+fn declared_up_to_the_limits(wrappers: usize, notes: usize) -> String {
+    let mut xml = format!(
+        "{ROOT} xmlns:cbc=\"urn:cbc\" xmlns:cac=\"urn:cac\"{}>",
+        declarations(61)
+    );
+    for _ in 0..wrappers {
+        xml.push_str(&wrapper());
+    }
+    let attributes = (1..=61).map(|i| format!(" p{i}=\"x\"")).collect::<String>();
+    for _ in 0..notes {
+        xml.push_str(&format!("<cbc:Note{attributes}/>"));
+    }
+    xml.push_str("</Invoice>");
+    xml
+}
+
+/// Namespace declarations are attributes of their element, and the declarations of the whole
+/// document are capped, so that a lookup of a namespace walks at most that many bindings.
+#[test]
+fn namespace_declarations_are_attributes_and_are_capped() {
+    // 64 attributes, the default namespace among them: the most one element may have.
+    Reader::new()
+        .parse(&format!("{ROOT}{}/>", declarations(63)))
+        .expect("64 attributes on one element");
+    // One declaration more is one attribute more.
+    let err = Reader::new()
+        .parse(&format!("{ROOT}{}/>", declarations(64)))
+        .expect_err("65 attributes on one element");
+    assert!(
+        matches!(
+            err,
+            UblError::LimitExceeded {
+                kind: LimitKind::MaxAttributesPerElement,
+                limit: 64
+            }
+        ),
+        "got {err:?}"
+    );
+    // More than the parser takes on one element is the document's limit too, not an unknown prefix.
+    let err = Reader::new()
+        .parse(&format!("{ROOT}{}/>", declarations(300)))
+        .expect_err("300 declarations on one element");
+    assert!(
+        matches!(
+            err,
+            UblError::LimitExceeded {
+                kind: LimitKind::MaxNamespaceDeclarations,
+                limit: MAX_NAMESPACE_DECLARATIONS
+            }
+        ),
+        "got {err:?}"
+    );
+
+    // 256 declarations: the most a document may have.
+    Reader::new()
+        .parse(&declared_up_to_the_limits(3, 0))
+        .expect("256 declarations");
+    // A fourth wrapper declares 64 too many.
+    let err = Reader::new()
+        .parse(&declared_up_to_the_limits(4, 0))
+        .expect_err("320 declarations");
+    assert!(
+        matches!(
+            err,
+            UblError::LimitExceeded {
+                kind: LimitKind::MaxNamespaceDeclarations,
+                limit: MAX_NAMESPACE_DECLARATIONS
+            }
+        ),
+        "got {err:?}"
+    );
+}
+
+/// The time to read grows with the size of the document when its names are looked up through the
+/// most declarations the limits allow: ten times the elements take less than forty times as long.
+#[test]
+fn reading_time_grows_with_declarations() {
+    let read = |notes: usize| {
+        let xml = declared_up_to_the_limits(3, notes);
+        let start = std::time::Instant::now();
+        std::hint::black_box(Reader::new().parse(&xml).expect("the document is read"));
+        start.elapsed()
+    };
+    read(500);
+    let small = read(1_000);
+    let large = read(10_000);
+    assert!(
+        large.as_secs_f64() < 40.0 * small.as_secs_f64(),
+        "ten times the elements took {large:?} against {small:?}"
+    );
+}
+
+/// A character reference and a CDATA section outside the root element are markup, which is allowed
+/// only inside it. A comment, a processing instruction and plain whitespace are allowed there.
+#[test]
+fn reference_and_cdata_outside_the_root_are_refused() {
+    let document = Generator::invoice(
+        &Invoice::new()
+            .with_id("INV-1")
+            .with_issue_date(UblDate::from_ymd(2026, 1, 15).expect("a date"))
+            .with_accounting_supplier_party(
+                AccountingParty::new().with_party(Party::new().with_name("Acme Example BV")),
+            )
+            .with_accounting_customer_party(
+                AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
+            )
+            .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121))
+            .with_invoice_lines(vec![
+                InvoiceLine::new()
+                    .with_id("1")
+                    .with_line_extension_amount(121)
+                    .with_item(Item::new().with_name("Advisory hours")),
+            ]),
+        "EUR",
+    )
+    .expect("written");
+    let end = document.trim_end();
+    for trailing in ["&#32;", "&#65;", "<![CDATA[ ]]>"] {
+        let err = Reader::new()
+            .parse(&format!("{end}{trailing}"))
+            .expect_err("markup after the root");
+        let message = err.to_string();
+        assert!(
+            message.starts_with("XML parse error: the document has content outside the root element (byte"),
+            "got {message}"
+        );
+    }
+    for allowed in [" ", "\n", "<!-- a comment -->", "<?pi data?>"] {
+        Reader::new()
+            .parse(&format!("{end}{allowed}"))
+            .expect("allowed after the root");
+    }
+}
+
+/// A character reference holds digits only. `&#+65;` and `&#x+41;` are refused in text as in an
+/// attribute value.
+#[test]
+fn character_references_hold_digits_only() {
+    for (reference, text) in [("&#65;", "A"), ("&#x41;", "A"), ("&#x2b;", "+"), ("&#43;", "+")] {
+        let xml = invoice_with(&format!("<cbc:ID a=\"x\">{reference}</cbc:ID>"));
+        let UblDocument::Invoice(invoice) = Reader::new().parse(&xml).expect("a reference of digits") else {
+            panic!("{reference}: not an invoice");
+        };
+        assert_eq!(invoice.id(), Some(text), "{reference}");
+    }
+    for reference in [
+        "&#+65;",
+        "&#x+41;",
+        "&#;",
+        "&#x;",
+        "&#65",
+        "&#xG;",
+        "&#999999999;",
+    ] {
+        let xml = invoice_with(&format!("<cbc:ID>{reference}</cbc:ID>"));
+        let err = Reader::new().parse(&xml).expect_err("not of the form");
+        assert!(
+            err.to_string().starts_with("XML parse error: "),
+            "{reference}: got {err}"
+        );
+        let xml = format!("{ROOT} a=\"{reference}\"/>");
+        let err = Reader::new()
+            .parse(&xml)
+            .expect_err("not of the form in an attribute");
+        assert!(
+            err.to_string().starts_with("XML parse error: "),
+            "{reference} in an attribute: got {err}"
+        );
+    }
+}
+
+/// A parse error names the byte offset, also for one found in an attribute or a namespace.
+#[test]
+fn parse_errors_name_a_byte_offset() {
+    for (xml, reason) in [
+        (format!("{ROOT} a==\"1\"/>"), "malformed attribute"),
+        (
+            format!("{ROOT} a=\"&#+65;\"/>"),
+            "malformed entity or character reference",
+        ),
+        (
+            invoice_with("<cbc:ID x:y=\"1\">INV-1</cbc:ID>"),
+            "the document uses a namespace prefix that is not declared",
+        ),
+        (
+            format!("{ROOT}><x:cbc/>"),
+            "the document uses a namespace prefix that is not declared",
+        ),
+        (
+            invoice_with("<cbc:ID>text</cbc:ID>")
+                .trim_end_matches("</Invoice>")
+                .to_owned(),
+            "the document ends inside an element",
+        ),
+    ] {
+        let err = Reader::new().parse(&xml).expect_err("malformed");
+        let UblError::XmlParse(message) = err else {
+            panic!("{reason}: got {err:?}");
+        };
+        let Some((before, after)) = message.rsplit_once(" (byte ") else {
+            panic!("{reason}: no offset in {message}");
+        };
+        assert!(before.starts_with(reason), "{reason}: got {message}");
+        let offset: usize = after
+            .strip_suffix(')')
+            .and_then(|offset| offset.parse().ok())
+            .unwrap_or_else(|| panic!("{reason}: no offset in {message}"));
+        assert!(
+            offset > 0 && offset <= xml.len(),
+            "{reason}: offset {offset} in {message}"
+        );
+    }
+}
+
+/// `cbc:ChargeIndicator` is a boolean of XML Schema, and the schema requires it. PHP reads only the
+/// text `true` as a charge, so `1` and ` true ` become discounts there, and an absent one too.
+#[test]
+fn charge_indicator_is_a_boolean_of_xml_schema() {
+    let charge = |indicator: &str| {
+        invoice_with(&format!(
+            "<cac:AllowanceCharge><cbc:ChargeIndicator>{indicator}</cbc:ChargeIndicator>\
+             <cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge>"
+        ))
+    };
+    let charges = |xml: &str| {
+        let UblDocument::Invoice(invoice) = Reader::new().parse(xml).expect("the document is read") else {
+            panic!("not an invoice");
+        };
+        invoice
+            .allowance_charges()
+            .expect("the allowance charges")
+            .to_vec()
+    };
+    for (indicator, is_charge) in [
+        ("true", true),
+        ("1", true),
+        (" true ", true),
+        ("\ntrue\t", true),
+        ("false", false),
+        ("0", false),
+        (" false ", false),
+    ] {
+        let charges = charges(&charge(indicator));
+        assert_eq!(charges.len(), 1, "{indicator:?}");
+        assert_eq!(charges[0].is_charge_indicator(), is_charge, "{indicator:?}");
+    }
+    for (xml, message) in [
+        (charge("yes"), "cbc:ChargeIndicator is not true or false"),
+        (charge("TRUE"), "cbc:ChargeIndicator is not true or false"),
+        (charge(""), "cac:AllowanceCharge has no cbc:ChargeIndicator"),
+        (charge(" "), "cac:AllowanceCharge has no cbc:ChargeIndicator"),
+        (
+            invoice_with(
+                "<cac:AllowanceCharge><cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge>",
+            ),
+            "cac:AllowanceCharge has no cbc:ChargeIndicator",
+        ),
+        (
+            invoice_with(
+                "<cac:AllowanceCharge><cbc:ChargeIndicator/>\
+                 <cbc:Amount currencyID=\"EUR\">5.00</cbc:Amount></cac:AllowanceCharge>",
+            ),
+            "cac:AllowanceCharge has no cbc:ChargeIndicator",
+        ),
+    ] {
+        let err = Reader::new().parse(&xml).expect_err("refused");
+        assert!(
+            err.to_string()
+                .starts_with(&format!("XML parse error: {message}")),
+            "got {err}"
         );
     }
 }

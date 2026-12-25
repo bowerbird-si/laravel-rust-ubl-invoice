@@ -68,7 +68,7 @@ pub use model::{
 pub use number::NumberFormatter;
 pub use reader::{
     DEFAULT_MAX_ATTRIBUTES_PER_ELEMENT, DEFAULT_MAX_DEPTH, DEFAULT_MAX_ELEMENTS, DEFAULT_MAX_TEXT_BYTES,
-    DEFAULT_MAX_XML_BYTES, Reader, ReaderLimits,
+    DEFAULT_MAX_XML_BYTES, MAX_NAMESPACE_DECLARATIONS, Reader, ReaderLimits,
 };
 pub use schema::Schema;
 
