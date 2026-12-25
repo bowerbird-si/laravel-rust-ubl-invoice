@@ -796,4 +796,19 @@ fn tax_total_is_the_one_in_the_document_currency() {
         amount(&in_eur(&total("SEK", "230.00"))),
         Decimal::parse("230.00").ok()
     );
+    // UBL allows two totals in one currency: the first in the document currency is the one.
+    assert_eq!(
+        amount(&in_eur(&format!(
+            "{}{}",
+            total("EUR", "21.00"),
+            total("EUR", "5.00")
+        ))),
+        Decimal::parse("21.00").ok()
+    );
+    // Without a document currency, a total without `currencyID` is no match: the first is the one.
+    let plain = "<cac:TaxTotal><cbc:TaxAmount>5.00</cbc:TaxAmount></cac:TaxTotal>";
+    assert_eq!(
+        amount(&invoice_with(&format!("{}{}", total("EUR", "21.00"), plain))),
+        Decimal::parse("21.00").ok()
+    );
 }

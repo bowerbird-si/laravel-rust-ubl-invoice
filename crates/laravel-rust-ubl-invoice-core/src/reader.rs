@@ -981,22 +981,22 @@ fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
 }
 
 /// The tax total of a document. A document in a tax currency has two `cac:TaxTotal`, one in the
-/// document currency and one in the tax currency, and nothing in UBL says which comes first: of more
-/// than one, the first whose amount is in the document currency is the one, and otherwise the first.
+/// document currency and one in the tax currency, and nothing in UBL says which comes first. When the
+/// document names its currency and a total's amount is in it, the first of those is the one, the first
+/// total included; otherwise the first total.
 fn tax_total_of(node: &XmlNode) -> Option<&XmlNode> {
-    let mut totals = node.children_named(Schema::CAC_NS, "TaxTotal");
-    let first = totals.next()?;
-    let document_currency = || node.child_text(Schema::CBC_NS, "DocumentCurrencyCode");
-    Some(
-        totals
-            .find(|total| {
+    let totals = || node.children_named(Schema::CAC_NS, "TaxTotal");
+    let in_document_currency = node
+        .child_text(Schema::CBC_NS, "DocumentCurrencyCode")
+        .and_then(|currency| {
+            totals().find(|total| {
                 total
                     .child(Schema::CBC_NS, "TaxAmount")
                     .and_then(|amount| amount.attr("currencyID"))
-                    == document_currency()
+                    == Some(currency)
             })
-            .unwrap_or(first),
-    )
+        });
+    in_document_currency.or_else(|| totals().next())
 }
 
 fn parse_credit_note(node: &XmlNode) -> Result<CreditNote, UblError> {

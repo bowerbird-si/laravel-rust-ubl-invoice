@@ -490,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 60);
+    assert_eq!(cases.len(), 61);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -686,6 +686,18 @@ fn read_xml_matches_php_fixtures() {
                     panic!("case {id}: expected Invoice");
                 };
                 let amount = Decimal::parse("21.00").unwrap();
+                assert_eq!(
+                    invoice.tax_total().and_then(|total| total.tax_amount()),
+                    Some(&amount),
+                    "case {id}"
+                );
+            }
+            // Two totals in the document currency: the first is the one, as in PHP.
+            "read-tax-totals-one-currency" => {
+                let UblDocument::Invoice(invoice) = parsed else {
+                    panic!("case {id}: expected Invoice");
+                };
+                let amount = Decimal::parse("5.00").unwrap();
                 assert_eq!(
                     invoice.tax_total().and_then(|total| total.tax_amount()),
                     Some(&amount),

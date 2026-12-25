@@ -307,6 +307,7 @@ tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::tax_total_is_the_one_in_the_document_currency",
   "conformance/cases/read.json#read-tax-currency-second-total",
   "conformance/cases/read.json#read-tax-currency-foreign-total-first",
+  "conformance/cases/read.json#read-tax-totals-one-currency",
   "conformance/cases/read.json#read-order-reference-twice",
   "conformance/cases/read.json#read-tax-subtotal-two-categories",
 ]
