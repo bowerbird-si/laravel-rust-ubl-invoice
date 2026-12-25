@@ -1,82 +1,134 @@
-tagline = "Build and safely read OASIS UBL 2.1, EN 16931 and Peppol BIS Billing 3.0 invoices, credit notes and debit notes."
-lead = "Rust port of num-num/ubl-invoice v2.4.1 with byte-for-byte XML write parity, a bounded DTD-free XML reader, all seven UN/ECE and Peppol code lists, and a Laravel for Rust service provider and validation rule."
+tagline = "Build and read OASIS UBL 2.1 invoices, credit notes and debit notes: the XML of EN 16931 and Peppol BIS Billing 3.0."
+lead = "Rust port of num-num/ubl-invoice v2.4.1. It writes every element in the order of the UBL 2.1 schemas and refuses a document they refuse, keeps amounts as exact decimals, reads untrusted XML within limits and without a DTD, and ships seven code lists with a Laravel for Rust service provider and validation rule."
 install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice"
 
 [[feature]]
-title = "Byte-exact UBL 2.1 XML generation"
-text = "Generates Invoice, CreditNote, and DebitNote XML matching num-num/ubl-invoice v2.4.1 byte for byte with zero global mutable state."
+title = "Documents the UBL 2.1 schemas accept"
+text = "The generator writes the children of every element in the order of the schemas and refuses what they refuse: a reference without ID, a tax category without a scheme, an attribute the schema does not declare."
 
 [[feature]]
-title = "Peppol BIS Billing 3.0 and EN 16931"
-text = "Supports participant endpoints (EASCode), VAT category attributes, exemption codes (VatExemptionCode), payment means, mandates, and billing references."
+title = "Exact amounts"
+text = "Every amount is a Decimal that keeps its digits, with no float on the way: 1.005 at two places is 1.01, where PHP's float gives another answer."
 
 [[feature]]
-title = "Bounded, DTD-free XML reader"
-text = "Rejects DOCTYPE declarations and unknown entities while enforcing limits on XML bytes, nesting depth, elements, attributes, and text."
+title = "A bounded reader for untrusted XML"
+text = "Refuses a DOCTYPE, an unknown entity and a value that is not of its type, and caps the bytes, the depth, the elements and the text. No error repeats the document."
+
+[[feature]]
+title = "Invoices, credit notes and debit notes"
+text = "Writes and reads the three kinds of document, with attachments held in memory, payment mandates, billing references and settlement periods."
 
 [[feature]]
 title = "Framework-free core crate"
-text = "Use laravel-rust-ubl-invoice-core directly in CLI tools or workers with only quick-xml and thiserror as runtime dependencies."
+text = "Use laravel-rust-ubl-invoice-core in a CLI tool or a worker. It needs only quick-xml and thiserror."
 
 [[feature]]
 title = "Laravel for Rust integration"
-text = "Registers UblInvoiceConfig, UblInvoiceService, and Reader via UblInvoiceServiceProvider, plus UblXmlRule for request validation."
+text = "UblInvoiceServiceProvider registers UblInvoiceConfig, UblInvoiceService and a Reader, and UblXmlRule validates an uploaded document."
 
 [[feature]]
 title = "495 standard code-list constants"
-text = "Ships typed constants for InvoiceTypeCode, UNCL5305, UNCL4461, UnitCode, EASCode, ICDCode, and VatExemptionCode."
+text = "Typed constants for InvoiceTypeCode, UNCL5305, UNCL4461, UnitCode, EASCode, ICDCode, and VatExemptionCode."
 
 [[example]]
-title = "Generate and parse a UBL 2.1 invoice"
+title = "Generate and read a UBL 2.1 invoice"
 lang = "rust"
 code = """
 use laravel_rust_ubl_invoice::{
-    AccountingParty, Generator, Invoice, InvoiceLine, Item, LegalMonetaryTotal, Party, Price,
-    Reader, UblDate, UblError,
+    AccountingParty, Address, Country, Decimal, Generator, Invoice, InvoiceLine, Item, LegalMonetaryTotal,
+    Party, Price, Reader, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal, UblDate, UblError, UnitCode,
 };
 
 fn main() -> Result<(), UblError> {
+    let address = Address::new()
+        .with_street_name("Example Street 1")
+        .with_city_name("Exampleville")
+        .with_postal_zone("9999")
+        .with_country(Country::new().with_identification_code("BE"));
+
+    let supplier = AccountingParty::new().with_party(
+        Party::new()
+            .with_name("Acme Example BV")
+            .with_postal_address(address.clone()),
+    );
+
+    let customer = AccountingParty::new().with_party(
+        Party::new()
+            .with_name("Beta Example NV")
+            .with_postal_address(address),
+    );
+
+    let tax_scheme = TaxScheme::new().with_id("VAT");
+    let tax_total = TaxTotal::new().with_tax_amount(21).add_tax_sub_total(
+        TaxSubTotal::new()
+            .with_taxable_amount(100)
+            .with_tax_amount(21)
+            .with_tax_category(
+                TaxCategory::new()
+                    .with_id("S")
+                    .with_id_attributes(Vec::new())
+                    .with_percent(21)
+                    .with_tax_scheme(tax_scheme),
+            ),
+    );
+
     let invoice = Invoice::new()
         .with_id("INV-2026-0001")
         .with_issue_date(UblDate::from_ymd(2026, 1, 15)?)
-        .with_accounting_supplier_party(
-            AccountingParty::new().with_party(Party::new().with_name("Acme Example BV")),
+        .with_due_date(UblDate::from_ymd(2026, 2, 14)?)
+        .with_accounting_supplier_party(supplier)
+        .with_accounting_customer_party(customer)
+        .with_tax_total(tax_total)
+        .with_legal_monetary_total(
+            LegalMonetaryTotal::new()
+                .with_line_extension_amount(100)
+                .with_tax_exclusive_amount(100)
+                .with_tax_inclusive_amount(121)
+                .with_payable_amount(121),
         )
-        .with_accounting_customer_party(
-            AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
-        )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121.0))
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
-                .with_line_extension_amount(100.0)
+                .with_invoiced_quantity(1)
+                .with_unit_code(UnitCode::UNIT)
+                .with_line_extension_amount(100)
                 .with_item(Item::new().with_name("Monthly advisory"))
-                .with_price(Price::new().with_price_amount(100.0)),
+                // An amount comes from its digits; a float is never taken without `Decimal::from_f64`.
+                .with_price(Price::new().with_price_amount(Decimal::parse("100.00")?)),
         ]);
 
     let xml = Generator::invoice(&invoice, "EUR")?;
     let parsed = Reader::new().parse_invoice(&xml)?;
+
     assert_eq!(parsed.id(), Some("INV-2026-0001"));
+    let payable = Decimal::parse("121")?;
+    assert_eq!(
+        parsed.legal_monetary_total().and_then(|t| t.payable_amount()),
+        Some(&payable)
+    );
+    println!("{xml}");
     Ok(())
 }
 """
 
 [[example]]
-title = "Validate inbound UBL XML in Laravel"
+title = "Classify a parse error"
 lang = "rust"
 code = """
-use laravel::validation::{Rule, Rules};
-use laravel_rust_ubl_invoice::{ReaderLimits, UblDocumentKind, UblXmlRule};
+use laravel_rust_ubl_invoice::{LimitKind, Reader, UblError};
 
-let rules = Rules::new().field(
-    "ubl_xml",
-    [
-        Rule::required(),
-        UblXmlRule::new()
-            .kind(UblDocumentKind::Invoice)
-            .limits(ReaderLimits::new().with_max_xml_bytes(2 * 1024 * 1024))
-            .into(),
-    ],
-);
+pub fn classify_parse_error(xml: &str) -> &'static str {
+    match Reader::new().parse(xml) {
+        Ok(_) => "ok",
+        Err(UblError::DisallowedDtd) => "rejected: DTD/XXE disallowed",
+        Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxXmlBytes,
+            ..
+        }) => "rejected: payload too large",
+        Err(UblError::LimitExceeded { .. }) => "rejected: XML structure limit exceeded",
+        Err(UblError::UnsupportedDocument(_)) => "rejected: unsupported root element",
+        Err(UblError::XmlParse(_)) => "rejected: malformed XML or a value of the wrong type",
+        Err(_) => "rejected: other UBL error",
+    }
+}
 """

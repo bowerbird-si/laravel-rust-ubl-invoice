@@ -1,23 +1,36 @@
 # Security
 
-Trust boundaries, XML parser protections, resource bounds, and application responsibilities when handling untrusted UBL XML invoices.
+What the package refuses when it reads a document, what it checks when it writes one, and what your application must still do.
 
-## What this package enforces
+## Reading a document
 
-- **No DTDs or external entities:** `Reader` rejects every `<!DOCTYPE ...>` declaration with `UblError::DisallowedDtd` and never loads external schemas, files, or URLs.
-- **Strict entity resolution:** Only the five XML 1.0 predefined entities (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`) and valid XML 1.0 numeric character references are expanded. Unknown entities and disallowed control characters fail with `UblError::XmlParse`.
-- **Bounded resource usage:** `ReaderLimits` enforces hard caps on raw XML bytes (default 10 MiB), nesting depth (`64`), total elements (`100_000`), attributes per element (`64`), and cumulative text/CDATA bytes (default 10 MiB).
-- **Safe attachment defaults:** `Reader` never sets `Attachment::file_path`. In the Laravel adapter, `UblInvoiceConfig::allow_file_attachments` defaults to `false`, and when enabled file reads are bounded by `max_attachment_bytes` (default 10 MiB) using a capped reader.
-- **No unsafe code or panics on malformed input:** Both crates set `#![forbid(unsafe_code)]` and deny `clippy::unwrap_used` and `clippy::expect_used` in library code. Non-finite floats (`NaN`, `Infinity`) are rejected with `UblError::InvalidNumber`.
-- **No global mutable state:** Concurrent requests with different currencies or limits do not share mutable state.
+- **No DTD and no external entity:** every `<!DOCTYPE …>` declaration is refused with `UblError::DisallowedDtd`. The reader fetches no file and no URL.
+- **Entities:** only the five predefined entities and numeric character references are read. An unknown entity is `UblError::XmlParse`.
+- **Well-formedness:** the declaration must come first and say XML 1.0 in UTF-8. Content outside the root, a second root, a prefix that is not declared, an invalid character reference, a character XML 1.0 does not allow and `]]>` in character data are refused.
+- **Limits:** `ReaderLimits` caps the input (10 MiB), the depth (64), the elements (100,000), the attributes on one element (64) and the text (10 MiB). Each is checked while the document is read, not after.
+- **Time:** the time to read grows with the size of the document. `reading_time_grows_with_the_document` in `tests/security.rs` compares an invoice with ten times the lines.
+- **Values:** a date, a time, a number or a boolean whose text is not of its XML Schema type is refused, for example `cbc:IssueDate is not a date`. PHP rolls such a date over to the next month and reads the start of such a number.
+- **No document text in an error:** a parse error names the reason, the element or the byte offset, never the text of the document. `Debug` of a `Decimal` prints no digit. A log line with an error repeats nothing of the invoice.
+- **Attachments:** the reader never takes a file path from a document. An embedded attachment stays as its base64 text until you call `decoded_bytes`.
+
+## Writing a document
+
+- **Escaping:** text and attribute values are escaped. A character XML 1.0 does not allow is refused, so the output can always be parsed.
+- **Names:** an attribute name must be an XML name without a prefix, and two attributes with one name are refused.
+- **The schema:** the children of each element follow the UBL 2.1 schemas. What the schema requires is required here, and an attribute the schema does not declare on the element is refused. `tests/xsd_order.rs` checks the order of the elements of every write case against the schemas.
+- **Files:** `Attachment::with_file_path` is read only when `GeneratorConfig::allow_file_attachments` is on, which it is not in the Laravel adapter, and never more than `max_attachment_bytes` (10 MiB).
+- **No float:** no float reaches the output. `Decimal::from_f64` refuses `NaN` and the infinities.
+- **No global state:** limits and the currency are passed to each call or held on a config struct. Two threads do not share mutable state.
+
+Both crates set `#![forbid(unsafe_code)]` and deny `clippy::unwrap_used` and `clippy::expect_used`. Every malformed input gives a `UblError`, also under the fuzz targets in `fuzz/`.
 
 ## What your application must still do
 
-- **Validate business rules and arithmetic:** This package builds and parses UBL XML syntax and structural fields. Before booking invoices or triggering payments, verify line totals, VAT math, duplicate invoice IDs, and EN 16931 / Peppol Schematron rules.
-- **Prefer in-memory attachments:** Use `Attachment::from_bytes` or `Attachment::with_base64_content` instead of `Attachment::with_file_path`. If you enable `allow_file_attachments`, restrict paths to an allowlisted directory and reject path traversal before building `Attachment`.
-- **Sanitize external references:** `Attachment::external_reference` stores a URI string (`cbc:URI`). Validate the scheme and host (for example allow only `https://` to trusted hosts) before displaying clickable links or fetching referenced files.
-- **Tune limits for your workload:** Lower `UBL_INVOICE_MAX_XML_BYTES` and `UBL_INVOICE_MAX_TEXT_BYTES` on public endpoints that do not accept large embedded PDFs.
+- **Check the business rules and the arithmetic.** The package reads and writes UBL XML. Verify line totals and tax sums, look for duplicate invoice numbers, and run a validator for the rules of EN 16931 or of Peppol before you book an invoice or trigger a payment.
+- **Prefer attachments in memory.** Use `Attachment::from_bytes`. If you turn `allow_file_attachments` on, give only paths from a list you control: a path that came from a request must not reach the generator.
+- **Check external references.** `Attachment::external_reference` holds a URI from a document. Before you show it as a link or fetch it, check its scheme and host.
+- **Set the limits for your endpoint.** Lower `UBL_INVOICE_MAX_XML_BYTES` and `UBL_INVOICE_MAX_TEXT_BYTES` where no large attachment is expected. Reading a document of 10 MiB takes a noticeable fraction of a second; the limit is the guard.
 
-## Threat model and vulnerability reporting
+## Reporting a vulnerability
 
-The full threat model lives in [design/threat-model.md](../design/threat-model.md). To report a vulnerability privately, follow [SECURITY.md](../SECURITY.md).
+Follow [SECURITY.md](../SECURITY.md). The threat model is in [design/threat-model.md](../design/threat-model.md).

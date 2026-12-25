@@ -1,10 +1,12 @@
 # Peppol BIS Billing 3.0 and EN 16931
 
-Configure customization IDs, Peppol participant endpoints, VAT category attributes, exemption codes, and payment means for European e-invoicing.
+Set the identifiers, participant addresses, tax attributes and payment means that documents in these formats carry.
 
-## Profile headers
+This page shows how to set the fields. The package writes UBL 2.1 XML and checks it against the UBL 2.1 schemas; it does not check the rules of EN 16931 or of Peppol BIS Billing 3.0. Run a validator for those before you send a document. Which codes and amounts a real invoice needs is for you to decide: nothing here is legal or tax advice.
 
-EN 16931 and Peppol BIS Billing 3.0 documents require explicit customization and profile identifiers on `Invoice` or `CreditNote`:
+## Identifiers
+
+A document in one of these formats starts with a customization identifier and a profile identifier, and the type code says what it is:
 
 ```rust
 use laravel_rust_ubl_invoice::{Invoice, InvoiceTypeCode};
@@ -18,9 +20,11 @@ let invoice = Invoice::new()
     .with_buyer_reference("BUYER-PO-2026");
 ```
 
-## Participant endpoints (`EASCode`)
+The port writes the fields in the order of the UBL 2.1 schema and refuses what the schema refuses. The invoice example of the PHP package puts the supplier's account ID on the supplier party, which the schema has no place for: the port refuses that document with `UblError::Validation`. The customer party has the element (`AccountingParty::with_supplier_assigned_account_id`).
 
-Attach electronic addresses with `Party::with_endpoint_id(endpoint_id, scheme_id)` using constants from `EASCode`. Numeric scheme identifiers are zero-padded to four digits during serialization (for example `"0208"` for Belgian enterprise numbers and `"9925"` for Belgian VAT identifiers):
+## Participant addresses (`EASCode`)
+
+`Party::with_endpoint_id` takes the address and its scheme from `EASCode`. A numeric scheme is written with four digits: `0208` for the enterprise number and `9925` for the Belgian VAT number.
 
 ```rust
 use laravel_rust_ubl_invoice::{EASCode, Party};
@@ -34,19 +38,17 @@ let customer = Party::new()
     .with_name("Beta Example NV");
 ```
 
-## Omitting legacy UBL 2.0 attributes
+## Attributes of the tax category and the payment means
 
-By default, `TaxCategory` emits `schemeID="UNCL5305"` and `schemeName="Duty or tax or fee category"` on `cbc:ID`, and `PaymentMeans` emits `listID`/`listName`/`listURI` on `cbc:PaymentMeansCode` for compatibility with UBL 2.0/2.1 defaults.
-
-EN 16931 and Peppol BIS Billing 3.0 reject those legacy attributes. Pass an empty `Vec::new()` to omit them:
+`TaxCategory` gives its `cbc:ID` the attributes `schemeID="UNCL5305"` and `schemeName="Duty or tax or fee category"`, and `PaymentMeans` gives its `cbc:PaymentMeansCode` the attributes `listID`, `listName` and `listURI`. These are the defaults of the PHP package. A document that must not carry them takes an empty `Vec::new()`:
 
 ```rust
-use laravel_rust_ubl_invoice::{PaymentMeans, TaxCategory, TaxScheme, UNCL4461, UNCL5305};
+use laravel_rust_ubl_invoice::{Decimal, PaymentMeans, TaxCategory, TaxScheme, UNCL4461, UNCL5305};
 
 let category = TaxCategory::new()
     .with_id(UNCL5305::STANDARD_RATE)
     .with_id_attributes(Vec::new())
-    .with_percent(21.0)
+    .with_percent(Decimal::from(21))
     .with_tax_scheme(TaxScheme::new().with_id("VAT"));
 
 let payment = PaymentMeans::new()
@@ -54,25 +56,29 @@ let payment = PaymentMeans::new()
     .with_payment_means_code_attributes(Vec::new());
 ```
 
-## VAT exemptions and reverse charge
+An attribute the UBL 2.1 schema does not declare on the element is refused, with the element and the attribute in the error. An identifier such as `cbc:ID` has the `scheme` attributes, a code such as `cbc:PaymentMeansCode` has the `list` attributes, and `cbc:CompanyLegalForm` has `languageID` and `languageLocaleID`.
 
-Use `UNCL5305` category codes together with `VatExemptionCode` constants on `TaxCategory` or `ClassifiedTaxCategory`:
+## Tax category codes and exemption reasons
+
+`UNCL5305` has the category codes, and `VatExemptionCode` has the reason codes that go with the categories that carry no tax. Set them on a `TaxCategory` or a `ClassifiedTaxCategory`:
 
 ```rust
-use laravel_rust_ubl_invoice::{TaxCategory, TaxScheme, UNCL5305, VatExemptionCode};
+use laravel_rust_ubl_invoice::{Decimal, TaxCategory, TaxScheme, UNCL5305, VatExemptionCode};
 
-let reverse_charge = TaxCategory::new()
+let category = TaxCategory::new()
     .with_id(UNCL5305::VAT_REVERSE_CHARGE)
     .with_id_attributes(Vec::new())
-    .with_percent(0.0)
+    .with_percent(Decimal::ZERO)
     .with_tax_exemption_reason_code(VatExemptionCode::VATEX_EU_AE)
     .with_tax_exemption_reason("Reverse charge")
     .with_tax_scheme(TaxScheme::new().with_id("VAT"));
 ```
 
+Which category and which reason apply to a sale is a question for you or your adviser.
+
 ## Credit notes and debit notes
 
-- `CreditNote` defaults its type code to `InvoiceTypeCode::CREDIT_NOTE` (`381`), supports self-billing credit notes (`InvoiceTypeCode::SELF_BILLING_CREDIT_NOTE`, `261`), serializes lines as `cac:CreditNoteLine` with `cbc:CreditedQuantity`, and omits `cbc:DueDate`. Link the credited invoice through `BillingReference` and `InvoiceDocumentReference`.
-- `DebitNote` serializes monetary totals as `cac:RequestedMonetaryTotal`, lines as `cac:DebitNoteLine` with `cbc:DebitedQuantity`, and omits `*TypeCode` and `cbc:DueDate`.
+- `CreditNote` writes `cac:CreditNoteLine` with `cbc:CreditedQuantity`, the type code in `cbc:CreditNoteTypeCode` (`381` unless you set another), and no `cbc:DueDate`, which the schema of a credit note does not have. Link the credited invoice with `BillingReference` and `InvoiceDocumentReference`.
+- `DebitNote` writes `cac:RequestedMonetaryTotal` and `cac:DebitNoteLine` with `cbc:DebitedQuantity`. It has no type code, due date, buyer reference, originator document reference or project reference in the schema, and the port leaves them out.
 
-See [peppol_en16931.rs](../crates/laravel-rust-ubl-invoice/examples/peppol_en16931.rs) for a complete runnable Peppol BIS Billing 3.0 invoice.
+See [peppol_en16931.rs](../crates/laravel-rust-ubl-invoice/examples/peppol_en16931.rs) for a complete invoice with these identifiers, and [Migrating from PHP](migrating-from-php.md) for every difference from the PHP package.

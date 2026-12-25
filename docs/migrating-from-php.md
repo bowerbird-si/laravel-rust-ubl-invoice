@@ -1,8 +1,8 @@
 # Migrating from PHP (`num-num/ubl-invoice`)
 
-Map PHP `num-num/ubl-invoice` v2.4.1 classes and methods to `laravel-rust-ubl-invoice` and review every deliberate difference between the two ports.
+Map the classes and methods of `num-num/ubl-invoice` v2.4.1 to `laravel-rust-ubl-invoice`, and see every place where the port answers otherwise.
 
-## Side-by-side comparison
+## Side by side
 
 PHP:
 
@@ -22,14 +22,14 @@ $parsed = \NumNum\UBL\Reader::ubl()->parse($xml);
 Rust:
 
 ```rust
-use laravel_rust_ubl_invoice::{Generator, Invoice, Reader, UblDate, UblError};
+use laravel_rust_ubl_invoice::{AccountingParty, Generator, Invoice, InvoiceLine, LegalMonetaryTotal, Reader, UblDate, UblError};
 
 fn roundtrip(
-    supplier: laravel_rust_ubl_invoice::AccountingParty,
-    customer: laravel_rust_ubl_invoice::AccountingParty,
-    totals: laravel_rust_ubl_invoice::LegalMonetaryTotal,
-    line: laravel_rust_ubl_invoice::InvoiceLine,
-) -> Result<Invoice, UblError> {
+    supplier: AccountingParty,
+    customer: AccountingParty,
+    totals: LegalMonetaryTotal,
+    line: InvoiceLine,
+) -> Result<String, UblError> {
     let invoice = Invoice::new()
         .with_id("INV-2026-0001")
         .with_issue_date(UblDate::from_ymd(2026, 1, 15)?)
@@ -38,38 +38,72 @@ fn roundtrip(
         .with_legal_monetary_total(totals)
         .with_invoice_lines(vec![line]);
 
-    let xml = Generator::invoice(&invoice, "EUR")?;
-    Reader::new().parse_invoice(&xml)
+    Generator::invoice(&invoice, "EUR")
+}
+
+fn read(xml: &str) -> Result<(), UblError> {
+    let parsed = Reader::new().parse(xml)?;
+    Ok(())
 }
 ```
 
-## API mapping
+## Mapping
 
 | PHP (`NumNum\UBL\*`) | Rust (`laravel_rust_ubl_invoice::*`) |
 | --- | --- |
 | `Generator::invoice($inv, 'EUR')` | `Generator::invoice(&inv, "EUR")?` |
 | `Generator::creditNote($cn, 'EUR')` | `Generator::credit_note(&cn, "EUR")?` |
 | `Generator::debitNote($dn, 'EUR')` | `Generator::debit_note(&dn, "EUR")?` |
-| `Reader::ubl()->parse($xml)` | `Reader::new().parse(&xml)?` (returns `UblDocument`) |
+| `Reader::ubl()->parse($xml)` | `Reader::new().parse(&xml)?`, which gives a `UblDocument` |
 | `(new Invoice())->setId('...')` | `Invoice::new().with_id("...")` |
 | `new \DateTime('2026-01-15')` | `UblDate::from_ymd(2026, 1, 15)?` |
+| `$invoice->getIssueDate()` | `invoice.issue_date()`, an `Option<UblDate>` |
+| `setTaxAmount(19.99)` | `with_tax_amount(Decimal::parse("19.99")?)`, `with_tax_amount(21)` for an integer, or `Decimal::from_f64(19.99)?` for a float |
 | `(new TaxCategory())->setId('S', [])` | `TaxCategory::new().with_id("S").with_id_attributes(Vec::new())` |
 | `(new PaymentMeans())->setPaymentMeansCode('58', [])` | `PaymentMeans::new().with_payment_means_code("58").with_payment_means_code_attributes(Vec::new())` |
-| `NumberFormatter::format($n, 2)` | `NumberFormatter::format_default(n, Some(2))?` |
-| `EASCode::ÖSTERREICHISCHE_...` | `EASCode::OESTERREICHISCHE_...` (ASCII identifier; value unchanged) |
+| `NumberFormatter::format($n, 2)` | `NumberFormatter::format_default(&decimal, Some(2))` |
+| `Generator::$currencyID` | The second argument of `Generator::invoice`, or `UblInvoiceConfig::default_currency` |
+| `EASCode::ÖSTERREICHISCHE_...` | `EASCode::OESTERREICHISCHE_...` (the name is ASCII; the value is the same) |
 
-## Deliberate differences from PHP
+## Differences
 
-These differences correspond to the `diverged` rows in [parity.toml](../parity.toml):
+The port differs from PHP in the places below. Each one is a `diverged` row in [parity.toml](../parity.toml), and the README lists them under "Differences from PHP".
 
-1. **Bounded XML reader with DTD rejection (`reader.limits_and_dtd`):** `Reader::new()` returns a typed Rust reader configured with `ReaderLimits` (10 MiB input, depth 64, 100,000 elements, 64 attributes per element, 10 MiB text) and rejects `<!DOCTYPE>` declarations and unknown entities instead of exposing a `Sabre\Xml\Service`.
-2. **DebitNote reading (`reader.parse_debit_note`):** `Reader` reads `cac:RequestedMonetaryTotal` (falling back to `cac:LegalMonetaryTotal`) and allows optional `cac:TaxTotal`, so generated UBL 2.1 `DebitNote` documents round-trip cleanly.
-3. **Round-trip deserialization fixes (`reader.roundtrip_field_fixes`):**
-   - Missing `cbc:IssueTime` remains `None` instead of being filled with the current time.
-   - `<cbc:CopyIndicator>false</cbc:CopyIndicator>` parses as `Some(false)`.
-   - `LegalMonetaryTotal::payable_rounding_amount()` reads `cbc:PayableRoundingAmount`.
-   - Line `unitCode` and `unitCodeListID` are read from the attributes on `cbc:InvoicedQuantity` / `cbc:CreditedQuantity` / `cbc:DebitedQuantity`.
-   - `Delivery::delivery_location()`, `Delivery::delivery_party()`, `AccountingParty::accounting_contact()`, `Contact::id()`, `Invoice::project_reference()`, and `Item::additional_item_properties()` are decoded into their typed structs.
-4. **No Doctrine collection helper (`reader.helper`):** `ReaderHelper` is not ported; `Reader` parses streaming XML events directly into typed Rust structs.
-5. **Attachments (`attachment.file_path`):** `Attachment::from_bytes` encodes raw bytes in memory without touching disk. Local file reads via `Attachment::with_file_path` are bounded by `GeneratorConfig::max_attachment_bytes` (disabled by default in the Laravel adapter) and detect MIME types from magic bytes and file extensions rather than `libmagic`.
-6. **Thread safety:** Currency ID is passed per call (`Generator::invoice(&inv, "EUR")`) or stored on `UblInvoiceService` with no global mutable static state.
+### Amounts are exact
+
+PHP keeps an amount in a float. The port keeps it in a `Decimal` that holds the digits as you write them (`model.amounts`). The text is the same wherever the float holds the digits as they were written. Where it does not, PHP prints the digits of its float (`number_formatter.format`):
+
+| Call | PHP | The port |
+| --- | --- | --- |
+| `format(1.005, 2)` | `1.01` | `1.01` |
+| `format(1e23, 2)` | `99999999999999991611392.00` | `100000000000000000000000.00` |
+| `format(0.1, 17)` | `0.10000000000000001` | `0.10000000000000000` |
+| `format(1.5e-5, null)` | `0.0000` | `0.000015` |
+| `format(0.30000000000000004, null)` | `0.3` | `0.30000000000000004` |
+
+To move an amount, give its digits as text: `Decimal::parse("19.99")`. A float that you already have goes through `Decimal::from_f64`, and `NaN` and the infinities are an error where PHP writes `NAN` and `INF`.
+
+### Documents follow the UBL 2.1 schemas
+
+- **Order (`generator.element_order`):** the port writes the children of each element in the order of the UBL 2.1 schemas. PHP writes the document references of an invoice in another order (despatch after contract), on a credit note the type code and the notes before the tax point date, and on a credit note line and a debit note line the tax total after the allowances and charges. A tool that compares documents element by element sees the difference; a validator does not.
+- **Required children (`generator.schema_requirements`):** the port refuses, with an error that names the element, what the schema requires and PHP leaves out or writes empty: a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, an invoice line or credit note line without an item, an attachment whose text is not base64, and a supplier account ID on the supplier party (the customer party has it). Set the missing element.
+- **Attributes (`generator.attribute_names`):** an attribute the schema does not declare on the element is refused, such as `listID` on an identifier or `lang` on `cbc:CompanyLegalForm`, which has `languageID`. The error names the element and the attribute.
+- **Debit notes (`generator.debit_note`):** a DebitNote has no buyer reference, originator document reference or project reference in the schema: the port leaves them out where PHP writes them. A DebitNoteLine has no invoice period and no order line reference: a line with either is refused.
+- **Payment mandate (`payment_mandate.account`):** the port writes the account of a mandate as `cac:PayerFinancialAccount`, where PHP writes the payee's account element. The reader takes both.
+- **Settlement period (`settlement_period.serialize`):** `cbc:DurationMeasure` is the number of days between the start date and the end date. PHP writes the days left after whole months: 5 for the 36 days from 2026-01-10 to 2026-02-15.
+
+The example of the PHP package's README (`profile.en16931_peppol_bis3`) puts the supplier's account ID on the supplier party and gives the legal form's language the attribute `lang`. The port refuses it as it is. Move the ID to the customer party, or drop it, and write `languageID`.
+
+### Reading
+
+- **Typed values (`reader.typed_values`):** a date, a time, a number or a boolean whose text is not of its XML Schema type is an error that names the element. PHP rolls `2026-02-30` over to March, reads `2026-2-3`, `7:5:3` and `24:00:00`, reads `381abc` as 381, `100abc.50` as 100, `1e3` as 1000 and `1,5` as 1, and takes any text but `0` as `true`. A document that PHP reads may be refused here: fix the document.
+- **No issue date (`reader.issue_date`):** a document without `cbc:IssueDate`, or with an empty one, has `issue_date() == None`. `getIssueDate()` in PHP returns the current date and time.
+- **Debit notes (`reader.parse_debit_note`):** the port reads `cac:RequestedMonetaryTotal` and an optional `cac:TaxTotal`. PHP throws a `TypeError` for a document without `cac:TaxTotal`.
+- **Fields PHP drops (`reader.roundtrip_field_fixes`):** the port reads the delivery location and party, the accounting contact, the contact ID, the project reference, the additional item properties, the list of a country and `cbc:PayableRoundingAmount` where PHP leaves them out, reads the unit of a quantity from its attributes, and keeps a reason code of `1.5` as text where PHP cuts it to 1. Code that relies on a field being `None` sees a value.
+- **Limits and declarations (`reader.limits_and_dtd`):** `Reader` enforces `ReaderLimits` and refuses a `<!DOCTYPE>` declaration, an unknown entity, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element. A parse error names the reason and never the text of the document, so a log line is safe to keep.
+- **No `ReaderHelper` (`reader.helper`):** there is no collection to traverse. `Reader` gives typed structs with accessor methods.
+
+### Attachments and the currency
+
+- **Attachments (`attachment.file_path`):** `Attachment::from_bytes` encodes bytes in memory. The generator reads a local file only when `GeneratorConfig::allow_file_attachments` is on (off by default in the Laravel adapter), never one larger than `max_attachment_bytes`. MIME types come from magic bytes and the file extension, not from `libmagic`.
+- **The currency (`generator.currency_state`):** PHP keeps the currency in a public static. The port takes it as the second argument of each `Generator` call, or from `UblInvoiceConfig::default_currency`.

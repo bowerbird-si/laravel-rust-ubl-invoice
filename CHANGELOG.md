@@ -8,9 +8,11 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Added
 
-- Core framework-free crate `laravel-rust-ubl-invoice-core` porting `num-num/ubl-invoice` v2.4.1 (OASIS UBL 2.1, EN 16931, and Peppol BIS Billing 3.0 invoices, credit notes, and debit notes).
-- All 45 UBL model types, 7 UN/CEFACT and Peppol code-list modules (495 constants), `NumberFormatter`, `Generator`, and `Reader`.
-- Untrusted-XML hardening in `Reader`: rejects `<!DOCTYPE>` declarations and unknown entities, and enforces configurable `ReaderLimits` on input size, nesting depth, element count, attribute count, and accumulated text size.
-- Laravel for Rust adapter crate `laravel-rust-ubl-invoice` with `UblInvoiceConfig`, `UblInvoiceService`, `UblInvoiceServiceProvider`, `UblXmlRule`, and runnable examples (`quickstart`, `peppol_en16931`).
-- 60 deterministic PHP parity fixtures (`conformance/fixtures/`) covering code lists, number formatting, validation, XML generation, and XML parsing, plus a synthetic-data scan test and `cargo-fuzz` targets with seed corpora (`fuzz/`).
-- Full package documentation under `docs/` and threat model in `design/threat-model.md`.
+- Core crate `laravel-rust-ubl-invoice-core`, a port of `num-num/ubl-invoice` v2.4.1: UBL 2.1 invoices, credit notes and debit notes, the XML that EN 16931 and Peppol BIS Billing 3.0 use.
+- The UBL model types, seven code-list modules (495 constants), `NumberFormatter`, `Generator` and `Reader`.
+- `Decimal`, an amount that keeps its digits with no float on the way. Text, every integer type and `Decimal::from_f64` convert to it. It does no arithmetic.
+- A generator that writes every element in the order of the UBL 2.1 schemas and refuses what they refuse: a reference without ID, an address line without its line, a tax category without a scheme, an attribute the schema does not declare, and an attachment whose text is not base64.
+- A reader for untrusted XML: no DTD, limits on bytes, depth, elements, attributes and text, typed values that must be of their type, and errors that hold no text of the document.
+- Laravel for Rust adapter crate `laravel-rust-ubl-invoice` with `UblInvoiceConfig`, `UblInvoiceService`, `UblInvoiceServiceProvider`, `UblXmlRule`, and the examples `quickstart` and `peppol_en16931`.
+- 148 PHP parity fixtures and 77 cases of a decimal reference model (`conformance/fixtures/`), a test that checks the order of the written elements against the UBL 2.1 schemas, a synthetic-data scan test, and `cargo-fuzz` targets with seed corpora (`fuzz/`).
+- Documentation under `docs/` and the threat model in `design/threat-model.md`.

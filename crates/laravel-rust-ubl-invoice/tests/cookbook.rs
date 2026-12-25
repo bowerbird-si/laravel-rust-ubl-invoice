@@ -1,4 +1,5 @@
-//! Compiled and executed recipes backing `docs/cookbook.md` and `docs/home.toml`.
+//! Compiled and executed recipes backing `docs/cookbook.md` and `docs/home.toml`: the four
+//! functions are the code of the page's recipes.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use laravel::Application;
@@ -14,9 +15,8 @@ use laravel_rust_ubl_invoice::{
 };
 use serde_json::{Map, Value, json};
 
-#[test]
-fn recipe_1_peppol_invoice_with_inline_pdf() -> Result<(), UblError> {
-    let pdf_bytes = b"%PDF-1.4\n%%EOF\n";
+/// Recipe 1 of the cookbook: an invoice with an embedded PDF.
+pub fn build_invoice_with_pdf(pdf_bytes: &[u8]) -> Result<String, UblError> {
     let vat = TaxScheme::new().with_id("VAT");
     let address = Address::new()
         .with_street_name("Example Street 1")
@@ -118,21 +118,21 @@ fn recipe_1_peppol_invoice_with_inline_pdf() -> Result<(), UblError> {
         .attachment()
         .expect("attachment present")
         .decoded_bytes()?;
-    assert_eq!(decoded.as_deref(), Some(pdf_bytes.as_slice()));
-    Ok(())
+    assert_eq!(decoded.as_deref(), Some(pdf_bytes));
+    Ok(xml)
 }
 
-#[test]
-fn recipe_2_credit_note_with_billing_reference() -> Result<(), UblError> {
+/// Recipe 2 of the cookbook: a credit note for an earlier invoice.
+pub fn build_credit_note(credit_note_id: &str, original_invoice_id: &str) -> Result<String, UblError> {
     let vat = TaxScheme::new().with_id("VAT");
     let credit_note = CreditNote::new()
-        .with_id("CN-2026-1001")
+        .with_id(credit_note_id)
         .with_issue_date(UblDate::from_ymd(2026, 2, 10)?)
         .with_credit_note_type_code(InvoiceTypeCode::CREDIT_NOTE)
         .with_billing_reference(
             BillingReference::new().with_invoice_document_reference(
                 InvoiceDocumentReference::new()
-                    .with_original_invoice_id("INV-2026-1001")
+                    .with_original_invoice_id(original_invoice_id)
                     .with_issue_date(UblDate::from_ymd(2026, 2, 1)?),
             ),
         )
@@ -180,8 +180,96 @@ fn recipe_2_credit_note_with_billing_reference() -> Result<(), UblError> {
             .billing_reference()
             .and_then(|b| b.invoice_document_reference())
             .and_then(|r| r.original_invoice_id()),
-        Some("INV-2026-1001")
+        Some(original_invoice_id)
     );
+    Ok(xml)
+}
+
+/// Recipe 3 of the cookbook: validate uploaded UBL XML in Laravel, then read it through the
+/// service of the container.
+pub async fn ingest_invoice(payload: &Map<String, Value>) -> Result<String, UblError> {
+    let limits = ReaderLimits::new()
+        .with_max_xml_bytes(2 * 1024 * 1024)
+        .with_max_depth(32)
+        .with_max_elements(20_000);
+
+    let rules = Rules::new().field(
+        "ubl_xml",
+        [
+            Rule::required(),
+            UblXmlRule::new()
+                .kind(UblDocumentKind::Invoice)
+                .limits(limits)
+                .message("The :attribute must be a valid UBL 2.1 invoice.")
+                .into(),
+        ],
+    );
+    rules
+        .validate(payload)
+        .await
+        .map_err(|e| UblError::Validation(e.to_string()))?;
+
+    let app = Application::configure()
+        .for_testing(env!("CARGO_MANIFEST_DIR"))
+        .with_providers(|providers| {
+            providers.add(UblInvoiceServiceProvider);
+        })
+        .with_config(|config, _| {
+            let section = config.section_mut::<UblInvoiceConfig>();
+            section.max_xml_bytes = 2 * 1024 * 1024;
+            section.max_depth = 32;
+        })
+        .create();
+
+    let service = app.resolve::<UblInvoiceService>().await;
+    let xml = payload["ubl_xml"].as_str().expect("the rule required it");
+    let invoice = service.parse_invoice(xml)?;
+    Ok(invoice.id().unwrap_or_default().to_owned())
+}
+
+/// Recipe 4 of the cookbook: classify a parse error.
+pub fn classify_parse_error(xml: &str) -> &'static str {
+    match Reader::new().parse(xml) {
+        Ok(_) => "ok",
+        Err(UblError::DisallowedDtd) => "rejected: DTD/XXE disallowed",
+        Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxXmlBytes,
+            ..
+        }) => "rejected: payload too large",
+        Err(UblError::LimitExceeded { .. }) => "rejected: XML structure limit exceeded",
+        Err(UblError::UnsupportedDocument(_)) => "rejected: unsupported root element",
+        Err(UblError::XmlParse(_)) => "rejected: malformed XML or a value of the wrong type",
+        Err(_) => "rejected: other UBL error",
+    }
+}
+
+fn upload(xml: &str) -> Map<String, Value> {
+    match json!({ "ubl_xml": xml }) {
+        Value::Object(payload) => payload,
+        other => panic!("expected an object, got {other}"),
+    }
+}
+
+#[test]
+fn recipe_1_invoice_with_pdf() -> Result<(), UblError> {
+    let pdf = b"%PDF-1.4\n%%EOF\n";
+    let xml = build_invoice_with_pdf(pdf)?;
+    assert!(xml.contains("<cbc:CustomizationID>urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0</cbc:CustomizationID>"));
+    assert!(xml.contains(" mimeCode=\"application/pdf\""));
+    assert!(xml.contains(" filename=\"INV-2026-1001.pdf\""));
+    // The tax categories of the totals carry no scheme attributes.
+    assert!(xml.contains("<cbc:ID>S</cbc:ID>"));
+    Ok(())
+}
+
+#[test]
+fn recipe_2_credit_note_with_billing_reference() -> Result<(), UblError> {
+    let xml = build_credit_note("CN-2026-1001", "INV-2026-1001")?;
+    assert!(xml.contains("<cbc:CreditNoteTypeCode>381</cbc:CreditNoteTypeCode>"));
+    assert!(xml.contains("<cac:InvoiceDocumentReference>"));
+    // The credited invoice is the ID of that reference.
+    assert!(xml.contains("<cbc:ID>INV-2026-1001</cbc:ID>"));
+    assert!(!xml.contains("cbc:DueDate"));
     Ok(())
 }
 
@@ -206,64 +294,60 @@ async fn recipe_3_validate_and_ingest_in_laravel() -> Result<(), UblError> {
                 .with_price(Price::new().with_price_amount(10)),
         ]);
     let xml = Generator::invoice(&invoice, "EUR")?;
+    assert_eq!(ingest_invoice(&upload(&xml)).await?, "INV-INGEST-1");
 
-    let Value::Object(payload) = json!({ "ubl_xml": xml }) else {
-        panic!("expected object");
-    };
-    let payload: Map<String, Value> = payload;
+    // The rule refuses another kind of document, a DTD, and a date that does not exist.
+    let credit_note = CreditNote::new()
+        .with_id("CN-INGEST-1")
+        .with_issue_date(UblDate::from_ymd(2026, 2, 1)?)
+        .with_accounting_supplier_party(AccountingParty::new().with_party(Party::new().with_name("S")))
+        .with_accounting_customer_party(AccountingParty::new().with_party(Party::new().with_name("C")))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10))
+        .with_credit_note_lines(vec![
+            CreditNoteLine::new()
+                .with_id("1")
+                .with_line_extension_amount(10)
+                .with_item(Item::new().with_name("Service")),
+        ]);
+    let other_kind = Generator::credit_note(&credit_note, "EUR")?;
+    assert!(matches!(
+        ingest_invoice(&upload(&other_kind)).await,
+        Err(UblError::Validation(_))
+    ));
 
-    let limits = ReaderLimits::new()
-        .with_max_xml_bytes(2 * 1024 * 1024)
-        .with_max_depth(32)
-        .with_max_elements(20_000);
+    assert!(matches!(
+        ingest_invoice(&upload("<!DOCTYPE Invoice><Invoice/>")).await,
+        Err(UblError::Validation(_))
+    ));
 
-    let rules = Rules::new().field(
-        "ubl_xml",
-        [
-            Rule::required(),
-            UblXmlRule::new()
-                .kind(UblDocumentKind::Invoice)
-                .limits(limits)
-                .message("The :attribute must be a valid UBL 2.1 invoice.")
-                .into(),
-        ],
+    let impossible = xml.replace(
+        "<cbc:IssueDate>2026-02-01</cbc:IssueDate>",
+        "<cbc:IssueDate>2026-02-30</cbc:IssueDate>",
     );
-    rules.validate(&payload).await.expect("valid UBL invoice");
-
-    let app = Application::configure()
-        .for_testing(env!("CARGO_MANIFEST_DIR"))
-        .with_providers(|providers| {
-            providers.add(UblInvoiceServiceProvider);
-        })
-        .with_config(|config, _| {
-            let section = config.section_mut::<UblInvoiceConfig>();
-            section.max_xml_bytes = 2 * 1024 * 1024;
-            section.max_depth = 32;
-        })
-        .create();
-
-    let service = app.resolve::<UblInvoiceService>().await;
-    let parsed = service.parse_invoice(payload["ubl_xml"].as_str().unwrap())?;
-    assert_eq!(parsed.id(), Some("INV-INGEST-1"));
+    assert_ne!(impossible, xml);
+    assert!(matches!(
+        ingest_invoice(&upload(&impossible)).await,
+        Err(UblError::Validation(_))
+    ));
     Ok(())
 }
 
 #[test]
 fn recipe_4_classify_parse_errors() {
-    let classify = |xml: &str| match Reader::new().parse(xml) {
-        Ok(_) => "ok",
-        Err(UblError::DisallowedDtd) => "rejected: DTD/XXE disallowed",
-        Err(UblError::LimitExceeded {
-            kind: LimitKind::MaxXmlBytes,
-            ..
-        }) => "rejected: payload too large",
-        Err(UblError::LimitExceeded { .. }) => "rejected: XML structure limit exceeded",
-        Err(UblError::UnsupportedDocument(_)) => "rejected: unsupported root element",
-        Err(UblError::XmlParse(_)) => "rejected: malformed XML",
-        Err(_) => "rejected: other UBL error",
-    };
-
-    assert_eq!(classify("<!DOCTYPE a><Invoice/>"), "rejected: DTD/XXE disallowed");
-    assert_eq!(classify("<Other/>"), "rejected: unsupported root element");
-    assert_eq!(classify("<Invoice"), "rejected: malformed XML");
+    assert_eq!(
+        classify_parse_error("<!DOCTYPE a><Invoice/>"),
+        "rejected: DTD/XXE disallowed"
+    );
+    assert_eq!(
+        classify_parse_error("<Other/>"),
+        "rejected: unsupported root element"
+    );
+    assert_eq!(
+        classify_parse_error("<Invoice"),
+        "rejected: malformed XML or a value of the wrong type"
+    );
+    assert_eq!(
+        classify_parse_error(""),
+        "rejected: malformed XML or a value of the wrong type"
+    );
 }

@@ -35,16 +35,18 @@ setup = "install-php-extensions @composer >/dev/null"
 command = "conformance/generate.sh"
 outputs = ["conformance/fixtures"]
 
+# The cases of the PHP package. `decimal.json` (77 cases) is a design vector the Rust and the Go port
+# share, named under `design` in the manifest, and is not counted; see conformance/README.md.
 [fixtures]
-count = 60
+count = 148
 source = "self"
 
 [parity]
 level = "full"
-verified = 2026-12-15
+verified = 2026-12-25
 
 # ---------------------------------------------------------------------------
-# Generator & XML serialization
+# Generator and XML serialization
 # ---------------------------------------------------------------------------
 
 [[ability]]
@@ -53,9 +55,10 @@ upstream = "Generator::invoice(Invoice $invoice, $currencyId = 'EUR')"
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
   "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::generator_is_thread_safe_across_concurrent_currencies",
   "conformance/cases/write.json#write-invoice-simple",
+  "conformance/cases/write.json#write-invoice-everything",
 ]
 
 [[ability]]
@@ -64,7 +67,7 @@ upstream = "Generator::creditNote(CreditNote $creditNote, $currencyId = 'EUR')"
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
   "conformance/cases/write.json#write-credit-note-simple",
   "conformance/cases/write.json#write-credit-note-self-billing",
 ]
@@ -72,11 +75,26 @@ tests = [
 [[ability]]
 id = "generator.debit_note"
 upstream = "Generator::debitNote(DebitNote $debitNote, $currencyId = 'EUR')"
-status = "covered"
+status = "diverged"
 core = true
+reason = "A DebitNote has no buyer reference, originator document reference or project reference in the UBL 2.1 schema, so the port leaves the three out where PHP writes them. A DebitNoteLine has no invoice period and no order line reference: a line that has either is refused where PHP writes it."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/xsd_order.rs::elements_follow_the_xsd_sequences",
   "conformance/cases/write.json#write-debit-note-simple",
+  "conformance/cases/write.json#write-debit-note-references-and-buyer-reference",
+  "conformance/cases/write.json#write-debit-note-line-with-order-line-reference",
+  "conformance/cases/write.json#write-debit-note-line-with-period",
+]
+
+[[ability]]
+id = "generator.currency_state"
+upstream = "Generator::$currencyID (public static)"
+status = "diverged"
+core = false
+reason = "PHP keeps the currency in a public static property that every serializer reads. The port passes it to each call (Generator::invoice(&invoice, \"EUR\")) or holds it on UblInvoiceService, so two threads can write documents in different currencies at the same time."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::generator_is_thread_safe_across_concurrent_currencies",
 ]
 
 [[ability]]
@@ -85,8 +103,67 @@ upstream = "Sabre XML serialization escaping and formatting"
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-xml-escaping-with-tax-schemes",
+  "conformance/cases/write.json#write-attribute-above-ascii",
+]
+
+[[ability]]
+id = "generator.element_order"
+upstream = "Invoice::xmlSerialize() and the other xmlSerialize() methods: the order of the elements"
+status = "diverged"
+core = true
+reason = "The port writes the children of every element in the order of the UBL 2.1 schemas, which a validator checks. PHP writes the document references of an invoice in another order (despatch after contract), on a credit note the type code and the notes before the tax point date, and on a credit note line and a debit note line the tax total after the allowances and charges."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/xsd_order.rs::elements_follow_the_xsd_sequences",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-invoice-references-in-schema-order",
+  "conformance/cases/write.json#write-credit-note-tax-point-date-and-type-code",
+  "conformance/cases/write.json#write-credit-note-line-tax-total-and-allowance",
+]
+
+[[ability]]
+id = "generator.schema_requirements"
+upstream = "Generator writes a model without checking it against the UBL 2.1 schemas"
+status = "diverged"
+core = true
+reason = "The port refuses a document the UBL 2.1 schema refuses and PHP writes: a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, an invoice line or credit note line without an item, an attachment whose text is not base64, and a supplier account ID on the supplier party. The error says which element is missing."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-contract-reference-without-id",
+  "conformance/cases/write.json#write-order-reference-without-id",
+  "conformance/cases/write.json#write-address-line-without-text",
+  "conformance/cases/write.json#write-delivery-location-line-without-text",
+  "conformance/cases/write.json#write-party-tax-scheme-without-scheme",
+  "conformance/cases/write.json#write-tax-category-without-scheme",
+  "conformance/cases/write.json#write-additional-item-property-without-name",
+  "conformance/cases/write.json#write-invoice-line-without-item",
+  "conformance/cases/write.json#write-attachment-invalid-base64",
+]
+
+[[ability]]
+id = "generator.attribute_names"
+upstream = "setStandardItemIdentification($id, $attributes) and the other setters that take attributes"
+status = "diverged"
+core = true
+reason = "An attribute the UBL 2.1 schema does not declare on the element is refused, with the element and the attribute in the error; PHP writes it. An identifier such as cbc:ID has the scheme attributes and no list attributes, and cbc:CompanyLegalForm has languageID and languageLocaleID only."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-attribute-not-in-schema",
+  "conformance/cases/write.json#write-company-legal-form-language",
+]
+
+[[ability]]
+id = "payment_mandate.account"
+upstream = "PaymentMandate::setPayeeFinancialAccount()"
+status = "diverged"
+core = false
+reason = "The account of a payment mandate is cac:PayerFinancialAccount in the UBL 2.1 schema and in the port; PHP writes the element of the payee's account, which the schema has no place for there. The reader takes both names."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-payment-mandate-account",
+  "conformance/cases/read.json#read-payment-mandate-payer-account",
 ]
 
 [[ability]]
@@ -95,18 +172,22 @@ upstream = "Invoice header fields (UBLVersionID, CustomizationID, ProfileID, ID,
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/write.json#write-invoice-ubl22-usd",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "conformance/cases/write.json#write-buyer-reference-empty",
+  "conformance/cases/write.json#write-buyer-reference-zero",
 ]
 
 [[ability]]
 id = "profile.en16931_peppol_bis3"
-upstream = "EN 16931 and Peppol BIS Billing 3.0 full invoice profile serialization"
-status = "covered"
+upstream = "The EN 16931 and Peppol BIS Billing 3.0 invoice example of the README of the PHP package"
+status = "diverged"
 core = true
+reason = "The example puts the supplier's account ID on the supplier party and gives the language of the legal form an attribute the schema does not declare, so the port refuses it as PHP writes it. Without the first, and with the second as languageID, the port writes the same fields in the order of the schema. The port does not check the rules of EN 16931 or of Peppol."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/write.json#write-invoice-en16931-peppol-full",
 ]
 
@@ -116,14 +197,14 @@ upstream = "CreditNote with InvoiceTypeCode::SELF_BILLING_CREDIT_NOTE (261)"
 status = "covered"
 core = false
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/write.json#write-credit-note-self-billing",
   "conformance/cases/read.json#read-credit-note-self-billing",
 ]
 
 # ---------------------------------------------------------------------------
-# Reader & XML deserialization
+# Reader and XML deserialization
 # ---------------------------------------------------------------------------
 
 [[ability]]
@@ -132,9 +213,10 @@ upstream = "Reader::ubl()->parse() for UBL Invoice"
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/read.json#read-invoice-en16931-peppol-full",
   "conformance/cases/read.json#read-xml-escaping-and-edge-cases",
+  "conformance/cases/read.json#read-amount-many-digits",
 ]
 
 [[ability]]
@@ -143,7 +225,7 @@ upstream = "Reader::ubl()->parse() for UBL CreditNote"
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/read.json#read-credit-note-simple",
   "conformance/cases/read.json#read-credit-note-self-billing",
 ]
@@ -153,12 +235,45 @@ id = "reader.parse_debit_note"
 upstream = "Reader::ubl()->parse() for UBL DebitNote (cac:RequestedMonetaryTotal and cac:DebitNoteLine)"
 status = "diverged"
 core = true
-reason = "Reads cac:RequestedMonetaryTotal (falling back to cac:LegalMonetaryTotal) and optional cac:TaxTotal so generated UBL 2.1 DebitNote documents round-trip cleanly."
+reason = "Reads cac:RequestedMonetaryTotal, falling back to cac:LegalMonetaryTotal, and an optional cac:TaxTotal. PHP throws a TypeError for a document without cac:TaxTotal, and for a debit note without cac:LegalMonetaryTotal; the port reads the document."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::typed_reader_methods_enforce_document_kind",
   "conformance/cases/read.json#read-debit-note-simple",
   "conformance/cases/read.json#read-debit-note-with-tax",
+  "conformance/cases/read.json#read-invoice-simple",
+]
+
+[[ability]]
+id = "reader.typed_values"
+upstream = "ReaderHelper::getTagValue() with (float), (int), filter_var() and Carbon for the typed elements"
+status = "diverged"
+core = true
+reason = "A date, a time, a number or a boolean whose text is not of its XML Schema type is an error that names the element. PHP rolls a date that does not exist over to the next month, takes a date or a time without leading zeros and 24:00:00, reads the start of a number (381 for 381abc, 100 for 100abc.50, 1000 for 1e3, 1 for 1,5) and takes any text but 0 as true."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/read.json#read-issue-date-impossible",
+  "conformance/cases/read.json#read-issue-date-unpadded",
+  "conformance/cases/read.json#read-issue-date-words",
+  "conformance/cases/read.json#read-issue-time-unpadded",
+  "conformance/cases/read.json#read-issue-time-midnight",
+  "conformance/cases/read.json#read-copy-indicator-yes",
+  "conformance/cases/read.json#read-type-code-with-letters",
+  "conformance/cases/read.json#read-amount-with-letters",
+  "conformance/cases/read.json#read-amount-exponent",
+  "conformance/cases/read.json#read-amount-comma",
+]
+
+[[ability]]
+id = "reader.issue_date"
+upstream = "Invoice::getIssueDate(): ?DateTime"
+status = "diverged"
+core = false
+reason = "For a document without an issue date, or with an empty one, PHP returns the current date and time; the port returns None."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/read.json#read-issue-date-absent",
+  "conformance/cases/read.json#read-issue-date-empty",
 ]
 
 [[ability]]
@@ -167,7 +282,7 @@ upstream = "CommodityClassification::xmlDeserialize() accepts cbc:ItemClassifica
 status = "covered"
 core = false
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/read.json#read-ubl20-commodity-code-and-tax-currency",
 ]
 
@@ -176,13 +291,15 @@ id = "reader.limits_and_dtd"
 upstream = "Reader::ubl() XML parser configuration"
 status = "diverged"
 core = true
-reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attribute count, and text size) and rejects DOCTYPE declarations and unknown XML entity references instead of returning a Sabre\\Xml\\Service."
+reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attribute count, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and never the text of the document."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_xxe_doctype_and_external_entity",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_billion_laughs_entity_expansion",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_xml_bytes_limit",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_depth_limit",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_elements_limit",
+  "conformance/cases/read.json#read-depth-seventy",
+  "conformance/cases/read.json#read-declaration-latin-one",
 ]
 
 [[ability]]
@@ -190,25 +307,26 @@ id = "reader.helper"
 upstream = "ReaderHelper (getTag, getTagValue, getArrayValue on Doctrine ArrayCollection)"
 status = "diverged"
 core = false
-reason = "Parses XML directly through a bounded namespace-aware event reader into typed structs rather than exposing Doctrine ArrayCollection traversal helpers."
+reason = "Parses XML directly through a bounded namespace-aware reader into typed structs rather than exposing Doctrine ArrayCollection traversal helpers."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
 ]
 
 [[ability]]
 id = "reader.roundtrip_field_fixes"
-upstream = "Deserialization of optional IssueTime, CopyIndicator='false', PayableRoundingAmount, line unitCode attributes, DeliveryLocation/DeliveryParty, AccountingContact, Contact ID, ProjectReference, and AdditionalItemProperty"
+upstream = "Deserialization of optional IssueTime, CopyIndicator='false', PayableRoundingAmount, line unitCode attributes, DeliveryLocation/DeliveryParty, AccountingContact, Contact ID, ProjectReference, AdditionalItemProperty and AllowanceChargeReasonCode"
 status = "diverged"
 core = false
-reason = "Leaves missing IssueTime as None, parses CopyIndicator 'false' as Some(false), reads cbc:PayableRoundingAmount into payable_rounding_amount, reads unitCode/unitCodeListID from quantity attributes, and decodes DeliveryLocation, DeliveryParty, AccountingContact, Contact ID, ProjectReference, and typed AdditionalItemProperty entries."
+reason = "Leaves a missing IssueTime as None instead of filling it with the clock, reads cbc:PayableRoundingAmount from its own element, reads unitCode and unitCodeListID from the attributes of the quantity, and decodes DeliveryLocation, DeliveryParty, AccountingContact, Contact ID, ProjectReference, AdditionalItemProperty, the list of a country into their typed structs, where PHP drops them or reads them in the wrong place. A reason code with a fraction (1.5) is kept as text where PHP cuts it to 1."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
   "conformance/cases/read.json#read-invoice-en16931-peppol-full",
   "conformance/cases/read.json#read-ubl20-commodity-code-and-tax-currency",
+  "conformance/cases/read.json#read-reason-code-fraction",
 ]
 
 # ---------------------------------------------------------------------------
-# Parties, addresses, contacts, tax, payment, items, references & periods
+# Parties, addresses, contacts, tax, payment, items, references and periods
 # ---------------------------------------------------------------------------
 
 [[ability]]
@@ -217,10 +335,10 @@ upstream = "AccountingParty, Party (with EndpointID 4-digit padding and PartyIde
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
-  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-party-details",
+  "conformance/cases/write.json#write-invoice-everything",
 ]
 
 [[ability]]
@@ -229,10 +347,10 @@ upstream = "TaxTotal, TaxSubTotal, TaxCategory, ClassifiedTaxCategory, TaxScheme
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
   "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::tax_category_auto_derives_standard_and_zero_ids",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
-  "conformance/cases/write.json#write-xml-escaping-and-edge-cases",
+  "conformance/cases/write.json#write-invoice-everything",
+  "conformance/cases/write.json#write-xml-escaping-with-tax-schemes",
 ]
 
 [[ability]]
@@ -241,20 +359,22 @@ upstream = "PaymentMeans, PayeeFinancialAccount, FinancialInstitutionBranch, Pay
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-payment-means-details",
+  "conformance/cases/write.json#write-invoice-everything",
 ]
 
 [[ability]]
 id = "settlement_period.serialize"
 upstream = "SettlementPeriod (StartDate, EndDate, DurationMeasure)"
-status = "covered"
+status = "diverged"
 core = false
+reason = "cbc:DurationMeasure holds the number of days between the start date and the end date. PHP writes the days left after whole months of its DateInterval, so 5 for the 36 days from 2026-01-10 to 2026-02-15."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-settlement-period-of-four-months",
   "conformance/cases/write.json#write-settlement-period-start-only",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
 ]
 
 [[ability]]
@@ -263,9 +383,10 @@ upstream = "InvoiceLine, CreditNoteLine, DebitNoteLine, Item, AdditionalItemProp
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-item-identifications-and-properties",
+  "conformance/cases/write.json#write-invoice-everything",
 ]
 
 [[ability]]
@@ -274,9 +395,10 @@ upstream = "AdditionalDocumentReference, BillingReference, InvoiceDocumentRefere
 status = "covered"
 core = true
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures_and_roundtrips",
-  "conformance/cases/write.json#write-invoice-en16931-peppol-full",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-invoice-references-in-schema-order",
+  "conformance/cases/write.json#write-attachment-external-reference",
 ]
 
 [[ability]]
@@ -284,9 +406,9 @@ id = "attachment.file_path"
 upstream = "Attachment (filePath, base64Content, externalReference, getFilePathMimeType)"
 status = "diverged"
 core = true
-reason = "Supports inline bytes via Attachment::from_bytes, caps local file reads by GeneratorConfig::max_attachment_bytes (disabled by default in the Laravel adapter), and detects MIME types via magic bytes and file extensions rather than libmagic."
+reason = "Supports inline bytes via Attachment::from_bytes, caps local file reads by GeneratorConfig::max_attachment_bytes (disabled by default in the Laravel adapter), and detects MIME types via magic bytes and file extensions rather than libmagic. An attachment whose text is not base64 is refused where PHP writes it."
 tests = [
-  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures_byte_for_byte",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::generator_can_disable_and_bound_file_attachments",
   "crates/laravel-rust-ubl-invoice-core/tests/unit_edges.rs::attachment_mime_detection_handles_magic_and_extensions",
   "conformance/cases/write.json#write-attachment-file-path",
@@ -427,20 +549,38 @@ tests = [
 ]
 
 # ---------------------------------------------------------------------------
-# Number formatting, Schema, and Code lists
+# Numbers, Schema, and code lists
 # ---------------------------------------------------------------------------
 
 [[ability]]
 id = "number_formatter.format"
 upstream = "NumberFormatter::format($number, $decimals, $decimalSeparator, $thousandsSeparator)"
-status = "covered"
+status = "diverged"
 core = true
+reason = "PHP keeps an amount as a float and prints the digits of that float. The port keeps it as an exact Decimal and gives the same text wherever the float holds the digits as they were written (1.005 at two places is 1.01 in both). It differs where the float does not: format(1e23, 2) is 99999999999999991611392.00 in PHP and 100000000000000000000000.00 here, format(0.1, 17) is 0.10000000000000001 and 0.10000000000000000, format(1.5e-5, null) is 0.0000 and 0.000015, and format(0.30000000000000004, null) is 0.3 and 0.30000000000000004."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::number_formatter_matches_php_fixtures",
-  "conformance/cases/number_formatter.json#nf-zero-auto",
-  "conformance/cases/number_formatter.json#nf-trailing-zeros-auto",
-  "conformance/cases/number_formatter.json#nf-round-two",
-  "conformance/cases/number_formatter.json#nf-custom-separators",
+  "crates/laravel-rust-ubl-invoice-core/src/number.rs::a_half_rounds_away_from_zero_exactly",
+  "crates/laravel-rust-ubl-invoice-core/src/number.rs::a_negative_count_rounds_to_a_power_of_ten",
+  "conformance/cases/number_formatter.json#nf-float-double-digits",
+  "conformance/cases/number_formatter.json#nf-float-seventeen-places",
+  "conformance/cases/number_formatter.json#nf-float-tiny-without-scale",
+  "conformance/cases/number_formatter.json#nf-float-large-without-scale",
+  "conformance/cases/number_formatter.json#nf-float-fourteen-digits",
+  "conformance/cases/number_formatter.json#nf-float-sum-noise",
+]
+
+[[ability]]
+id = "model.amounts"
+upstream = "Every amount, quantity, percent and multiplier is a float (setTaxAmount(float $taxAmount), setPercent(float $percent), ...)"
+status = "diverged"
+core = true
+reason = "Every amount, quantity, percent and multiplier is a Decimal that holds the digits it was parsed from, with no float on the way. An integer converts; text is parsed as an xsd:decimal; a float converts through Decimal::from_f64, which takes the shortest decimal that reads back as the same float and refuses NaN and the infinities. The caller does the arithmetic: Decimal has no add, multiply or divide."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::decimal_matches_the_reference_model",
+  "crates/laravel-rust-ubl-invoice-core/src/decimal.rs::parse_takes_the_xsd_decimal_lexicon",
+  "crates/laravel-rust-ubl-invoice-core/src/decimal.rs::from_f64_takes_the_shortest_digits",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::refuses_non_finite_floats_and_text_that_is_not_a_decimal",
 ]
 
 [[ability]]
