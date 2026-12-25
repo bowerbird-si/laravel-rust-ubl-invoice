@@ -38,7 +38,7 @@ outputs = ["conformance/fixtures"]
 # The cases of the PHP package. `decimal.json` (77 cases) is a design vector the Rust and the Go port
 # share, named under `design` in the manifest, and is not counted; see conformance/README.md.
 [fixtures]
-count = 164
+count = 179
 source = "self"
 
 [parity]
@@ -339,7 +339,7 @@ id = "reader.limits_and_dtd"
 upstream = "Reader::ubl() XML parser configuration"
 status = "diverged"
 core = true
-reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attributes on one element with the namespace declarations counted, namespace declarations in scope at one time, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and the byte offset, never the text of the document. The time to read a document grows with its size."
+reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attributes on one element with the namespace declarations counted, namespace declarations in scope at one time, and text size, in which the name and the value of a namespace declaration count as every attribute does) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and the byte offset, never the text of the document. The time and the memory to read a document grow with its size: an element shares the namespace name of its declaration and holds no copy of it."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_xxe_doctype_and_external_entity",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_billion_laughs_entity_expansion",
@@ -351,8 +351,44 @@ tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_grows_with_the_document",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::parse_errors_name_a_byte_offset",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reference_and_cdata_outside_the_root_are_refused",
+  "crates/laravel-rust-ubl-invoice-core/src/reader.rs::elements_share_the_namespace_of_their_declaration",
+  "crates/laravel-rust-ubl-invoice-core/src/reader.rs::a_namespace_declaration_counts_towards_the_text_limit",
   "conformance/cases/read.json#read-depth-seventy",
   "conformance/cases/read.json#read-declaration-latin-one",
+]
+
+[[ability]]
+id = "reader.well_formedness"
+upstream = "libxml 2.9.14 through Sabre\\Xml\\Service: what is well-formed XML, and what else libxml refuses"
+status = "diverged"
+core = true
+reason = "The reader refuses what libxml refuses: a prefix declared to no namespace (xmlns:p=\"\"), a processing instruction whose target is xml in another case, the prefix xmlns in a name, a declaration that binds a reserved prefix, no whitespace between attributes and none after the target of an instruction, a < in an attribute value, a reference or a CDATA section after the root, two hyphens in a comment, a character XML 1.0 does not allow anywhere, and an XML declaration of another shape than that of XML 1.0. A namespace name written with a character reference is the name it writes, and a declaration of an element is in scope over its whole start tag. The port reads three things that libxml refuses: a namespace name that is not a URI, xml:space with another value than default or preserve, and a processing instruction whose target begins with xml in another way than xml-stylesheet and xml-model. Names are those of the Fifth Edition, which libxml reads too."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_reference_in_a_namespace_declaration_gives_the_same_namespace",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_namespace_declaration_is_refused_like_every_attribute_value",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_prefix_is_not_declared_with_an_empty_namespace_name",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::markup_does_not_start_in_an_attribute_value",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::whitespace_separates_attributes_and_an_instruction_target_is_a_name",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::forbidden_characters_are_refused_in_comments_instructions_and_the_declaration",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::the_prefix_xmlns_is_reserved_and_an_instruction_target_is_a_name",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_declaration_of_an_element_is_in_scope_over_its_whole_start_tag",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::names_follow_the_fifth_edition",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::the_declaration_has_one_shape",
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/read.json#read-namespace-written-with-references",
+  "conformance/cases/read.json#read-empty-namespace-prefix",
+  "conformance/cases/read.json#read-xml-in-another-case",
+  "conformance/cases/read.json#read-xmlns-prefix-in-a-name",
+  "conformance/cases/read.json#read-no-whitespace-between-attributes",
+  "conformance/cases/read.json#read-markup-in-attribute-value",
+  "conformance/cases/read.json#read-reference-after-the-root",
+  "conformance/cases/read.json#read-forbidden-character-in-comment",
+  "conformance/cases/read.json#read-double-hyphen-in-comment",
+  "conformance/cases/read.json#read-declaration-after-attribute",
+  "conformance/cases/read.json#read-stylesheet-instruction",
+  "conformance/cases/read.json#read-namespace-name-with-a-space",
+  "conformance/cases/read.json#read-xml-space-value",
+  "conformance/cases/read.json#read-instruction-target-xmlversion",
 ]
 
 [[ability]]

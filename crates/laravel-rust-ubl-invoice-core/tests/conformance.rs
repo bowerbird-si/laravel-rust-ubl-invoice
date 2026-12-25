@@ -490,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 61);
+    assert_eq!(cases.len(), 76);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -569,6 +569,15 @@ fn read_xml_matches_php_fixtures() {
         "read-text-after-root",
         "read-two-roots",
         "read-undeclared-prefix",
+        // What XML 1.0 requires, which the reader checks itself; libxml refuses each of these.
+        "read-empty-namespace-prefix",
+        "read-xml-in-another-case",
+        "read-xmlns-prefix-in-a-name",
+        "read-no-whitespace-between-attributes",
+        "read-markup-in-attribute-value",
+        "read-reference-after-the-root",
+        "read-forbidden-character-in-comment",
+        "read-double-hyphen-in-comment",
     ];
 
     for case in cases {
@@ -703,6 +712,19 @@ fn read_xml_matches_php_fixtures() {
                     Some(&amount),
                     "case {id}"
                 );
+            }
+            // libxml refuses these and the port reads them: a namespace name that is not a URI,
+            // `xml:space` with another value than default or preserve, and a processing
+            // instruction whose target begins with xml in another way than xml-stylesheet and
+            // xml-model (Migrating from PHP, "Reading").
+            "read-namespace-name-with-a-space"
+            | "read-xml-space-value"
+            | "read-instruction-target-xmlversion" => {
+                let UblDocument::Invoice(invoice) = parsed else {
+                    panic!("case {id}: expected Invoice");
+                };
+                assert_eq!(invoice.id(), Some("INV-2026-0001"), "case {id}");
+                assert_eq!(invoice.invoice_lines().map(<[_]>::len), Some(1), "case {id}");
             }
             // PHP throws a TypeError for two cac:OrderReference; the port keeps the first.
             "read-order-reference-twice" => {
