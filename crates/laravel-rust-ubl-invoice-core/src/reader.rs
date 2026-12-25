@@ -2,8 +2,10 @@
 //!
 //! Ported from `num-num/ubl-invoice` v2.4.1 (MIT) with strict resource bounds and DTD rejection.
 
-use quick_xml::events::{BytesStart, Event};
-use quick_xml::name::{NamespaceError, ResolveResult};
+use std::sync::Arc;
+
+use quick_xml::events::{BytesPI, BytesStart, Event};
+use quick_xml::name::NamespaceError;
 use quick_xml::{NsReader, XmlVersion};
 
 use crate::decimal::is_xml_space;
@@ -211,12 +213,58 @@ impl Reader {
 
 #[derive(Debug)]
 struct XmlNode {
-    namespace: String,
+    namespace: NamespaceUri,
     local_name: String,
     attributes: Vec<(String, String)>,
     text: String,
     has_text_or_empty: bool,
     children: Vec<XmlNode>,
+}
+
+/// The namespace of an element. No element owns a copy of the URI, whatever its length: the UBL
+/// namespaces are a kind, and any other is one allocation that every element in it shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum NamespaceUri {
+    None,
+    Invoice,
+    CreditNote,
+    DebitNote,
+    CommonAggregate,
+    CommonBasic,
+    Other(Arc<str>),
+}
+
+impl NamespaceUri {
+    fn as_str(&self) -> &str {
+        match self {
+            Self::None => "",
+            Self::Invoice => Schema::INVOICE_NS,
+            Self::CreditNote => Schema::CREDITNOTE_NS,
+            Self::DebitNote => Schema::DEBITNOTE_NS,
+            Self::CommonAggregate => Schema::CAC_NS,
+            Self::CommonBasic => Schema::CBC_NS,
+            Self::Other(uri) => uri,
+        }
+    }
+
+    /// The namespace a declaration binds to.
+    fn of(uri: &str) -> Self {
+        match uri {
+            "" => Self::None,
+            Schema::INVOICE_NS => Self::Invoice,
+            Schema::CREDITNOTE_NS => Self::CreditNote,
+            Schema::DEBITNOTE_NS => Self::DebitNote,
+            Schema::CAC_NS => Self::CommonAggregate,
+            Schema::CBC_NS => Self::CommonBasic,
+            other => Self::Other(Arc::from(other)),
+        }
+    }
+}
+
+impl PartialEq<&'_ str> for NamespaceUri {
+    fn eq(&self, other: &&'_ str) -> bool {
+        self.as_str() == *other
+    }
 }
 
 impl XmlNode {
@@ -276,6 +324,8 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
     let mut in_scope: usize = 0;
     // The declarations of each open element, to take out of the scope when the element closes.
     let mut open_declarations: Vec<usize> = Vec::new();
+    // The prefixes in scope and the namespace each is bound to, the latest last.
+    let mut bindings: Vec<Binding> = vec![Binding::prebound()];
     // Text and references that follow each other form one text node, as in PHP's parser.
     let mut pending = String::new();
 
@@ -298,69 +348,50 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
         };
         // Where an error in this event is reported: the end of it.
         let offset = error_offset(&reader);
-        // The namespace is copied out so that the reader can be used again while the element is built,
-        // and the declarations of the element are counted before its name is looked up among them.
-        let (namespace, declared) = match &event {
-            Event::Start(e) | Event::Empty(e) => {
-                let declared = check_declarations(e, in_scope, limits)?;
-                (
-                    namespace_of(&reader, reader.resolver().resolve_element(e.name()).0)?,
-                    declared,
-                )
-            }
-            _ => (String::new(), 0),
-        };
         let at_start = first_event;
         first_event = false;
 
-        match &event {
-            Event::Decl(declaration) => {
+        match event {
+            Event::Decl(_) => {
                 if !at_start {
                     return Err(parse_error(&reader, DECLARATION_NOT_FIRST));
                 }
-                let version = declaration.version().map_err(|error| xml_error(&reader, error))?;
-                let utf8 = match declaration.encoding() {
-                    None => true,
-                    Some(encoding) => {
-                        let encoding =
-                            encoding.map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
-                        encoding.eq_ignore_ascii_case(b"utf-8") || encoding.eq_ignore_ascii_case(b"utf8")
-                    }
-                };
-                if !version.eq_ignore_ascii_case(b"1.0") || !utf8 {
-                    return Err(UblError::UnsupportedXmlDeclaration(
-                        "only XML 1.0 in UTF-8 is read".to_owned(),
-                    ));
-                }
+                check_declaration(xml, offset)?;
             }
             Event::DocType(_) => return Err(UblError::DisallowedDtd),
+            // The declarations are counted before any value is read, so that the cap on the ones in
+            // scope holds whatever their length.
             Event::Start(e) => {
                 flush!(offset);
+                check_declarations(&e, in_scope, limits)?;
+                let tag = read_tag(&e, &mut bindings, limits, &mut total_text_bytes, offset)?;
                 let node = start_node(
-                    &mut reader,
-                    namespace,
-                    e,
+                    tag.namespace,
+                    &e,
+                    tag.attributes,
                     &stack,
                     &mut total_elements,
                     limits,
-                    &mut total_text_bytes,
                     offset,
                 )?;
                 stack.push(node);
-                in_scope = in_scope.saturating_add(declared);
-                open_declarations.push(declared);
+                in_scope = in_scope.saturating_add(tag.declared);
+                open_declarations.push(tag.declared);
             }
             // An empty element declares for itself only.
             Event::Empty(e) => {
                 flush!(offset);
+                check_declarations(&e, in_scope, limits)?;
+                let before = bindings.len();
+                let tag = read_tag(&e, &mut bindings, limits, &mut total_text_bytes, offset)?;
+                bindings.truncate(before);
                 let mut node = start_node(
-                    &mut reader,
-                    namespace,
-                    e,
+                    tag.namespace,
+                    &e,
+                    tag.attributes,
                     &stack,
                     &mut total_elements,
                     limits,
-                    &mut total_text_bytes,
                     offset,
                 )?;
                 node.has_text_or_empty = false;
@@ -377,7 +408,9 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                 let Some(finished) = stack.pop() else {
                     return Err(parse_error(&reader, CLOSING_TAG_WITHOUT_OPENING));
                 };
-                in_scope = in_scope.saturating_sub(open_declarations.pop().unwrap_or(0));
+                let declared = open_declarations.pop().unwrap_or(0);
+                in_scope = in_scope.saturating_sub(declared);
+                bindings.truncate(bindings.len() - declared);
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(finished);
                 } else if root.is_none() {
@@ -435,7 +468,18 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                     .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
                 hold_cdata(&mut stack, &text, limits, &mut total_text_bytes, offset)?;
             }
-            Event::Comment(_) | Event::PI(_) => flush!(offset),
+            Event::PI(e) => {
+                flush!(offset);
+                check_instruction(&e, offset)?;
+            }
+            Event::Comment(e) => {
+                flush!(offset);
+                // A comment may hold any character but the ones XML 1.0 forbids everywhere.
+                let text = e
+                    .decode()
+                    .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
+                check_characters(&text, offset)?;
+            }
             Event::Eof => break,
         }
     }
@@ -452,56 +496,161 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
 const MULTIPLE_ROOTS: &str = "the document has more than one root element";
 const CLOSING_TAG_WITHOUT_OPENING: &str = "the document has a closing tag without an opening tag";
 const CDATA_END: &str = "`]]>` in character data is not well-formed XML";
+const MALFORMED_DECLARATION: &str = "malformed XML declaration";
+const RESERVED_TARGET: &str = "a processing instruction has the reserved target xml, in another case";
+const ATTRIBUTE_WITHOUT_SPACE: &str = "malformed attribute: no whitespace before an attribute";
+const LT_IN_ATTRIBUTE: &str = "an attribute value with a < in it";
+const RESERVED_PREFIX_IN_USE: &str = "the document uses the namespace prefix xmlns, which is reserved";
+const EMPTY_NAMESPACE: &str =
+    "the document declares a namespace prefix with an empty namespace name, which XML forbids";
 
-/// Turns a parser error into a message with the reason and the byte offset, without what the document
-/// holds there (the parser's own text quotes names and entities).
-fn xml_error(reader: &NsReader<&[u8]>, error: impl Into<quick_xml::Error>) -> UblError {
-    use quick_xml::Error;
-    let error = error.into();
-    let reason = match &error {
-        Error::Io(_) => "the input could not be read",
-        Error::Syntax(_) => "malformed XML",
-        Error::IllFormed(_) => "ill-formed XML",
-        Error::InvalidAttr(_) => "malformed attribute",
-        Error::Encoding(_) => "the input is not UTF-8 text",
-        Error::Escape(_) => "malformed entity or character reference",
-        Error::Namespace(NamespaceError::UnknownPrefix(_)) => UNDECLARED_PREFIX,
-        // The parser has a limit of its own on the declarations of one element: it is this cap.
-        Error::Namespace(NamespaceError::TooManyDeclarations(_)) => {
-            return UblError::LimitExceeded {
-                kind: LimitKind::MaxNamespaceDeclarations,
-                limit: MAX_NAMESPACE_DECLARATIONS,
-            };
-        }
-        Error::Namespace(_) => RESERVED_PREFIX,
+const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
+const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
+
+/// A parse error with the byte offset of the event it was found in.
+fn xml_error_at(reason: &str, offset: u64) -> UblError {
+    UblError::XmlParse(format!("{reason} (byte {offset})"))
+}
+
+/// Reads the declaration, which is the first thing in the document, as XML writes it:
+///
+/// ```text
+/// <?xml version="1.0" encoding="utf-8" standalone="yes" ?>
+/// ```
+///
+/// in that order, each part with a quoted value after whitespace, and nothing else. Another version
+/// or encoding than XML 1.0 in UTF-8 is refused with its own error; a declaration of another shape is
+/// malformed.
+fn check_declaration(xml: &str, offset: u64) -> Result<(), UblError> {
+    let bytes = xml.as_bytes();
+    // The declaration ends at the first `?>`, which no value may hold.
+    let end = bytes
+        .windows(2)
+        .position(|pair| pair == b"?>")
+        .map_or(bytes.len(), |at| at + 2);
+    let raw = xml.get(..end).unwrap_or(xml);
+    check_characters(raw, offset)?;
+    let malformed = || xml_error_at(MALFORMED_DECLARATION, offset);
+    let rest = raw.strip_prefix('\u{feff}').unwrap_or(raw);
+    let Some(rest) = rest.strip_prefix("<?xml") else {
+        return Err(malformed());
     };
-    parse_error(reader, reason)
-}
-
-/// The byte offset of an error: where the parser failed when it says so, and otherwise the end of
-/// the last event it read, which is the tag that was being checked.
-fn error_offset(reader: &NsReader<&[u8]>) -> u64 {
-    let failed_at = reader.error_position();
-    if failed_at == 0 {
-        reader.buffer_position()
-    } else {
-        failed_at
+    let Some(rest) = rest.strip_suffix("?>") else {
+        return Err(malformed());
+    };
+    // The whitespace after the name, then the parts, each after whitespace.
+    let rest = skip_space(rest);
+    let Some((version, rest)) = declaration_part(rest, "version") else {
+        return Err(malformed());
+    };
+    let mut encoding: Option<&str> = None;
+    let mut rest = rest;
+    // A next part follows whitespace; anything else is not of the declaration.
+    rest = declaration_next_part(rest).ok_or_else(malformed)?;
+    if rest.starts_with("encoding") {
+        let Some((value, after)) = declaration_part(rest, "encoding") else {
+            return Err(malformed());
+        };
+        if !is_encoding_name(value) {
+            return Err(malformed());
+        }
+        encoding = Some(value);
+        rest = declaration_next_part(after).ok_or_else(malformed)?;
     }
+    if rest.starts_with("standalone") {
+        let Some((value, after)) = declaration_part(rest, "standalone") else {
+            return Err(malformed());
+        };
+        if value != "yes" && value != "no" {
+            return Err(malformed());
+        }
+        rest = declaration_next_part(after).ok_or_else(malformed)?;
+    }
+    if !rest.is_empty() {
+        return Err(malformed());
+    }
+    let utf8 = encoding
+        .is_none_or(|value| value.eq_ignore_ascii_case("utf-8") || value.eq_ignore_ascii_case("utf8"));
+    if !version.eq_ignore_ascii_case("1.0") || !utf8 {
+        return Err(UblError::UnsupportedXmlDeclaration(
+            "only XML 1.0 in UTF-8 is read".to_owned(),
+        ));
+    }
+    Ok(())
 }
 
-/// A parse error with its byte offset.
-fn parse_error(reader: &NsReader<&[u8]>, reason: &str) -> UblError {
-    UblError::XmlParse(format!("{reason} (byte {})", error_offset(reader)))
+/// What is left after the whitespace that a next part of the declaration follows; nothing when
+/// something else follows the last part.
+fn declaration_next_part(rest: &str) -> Option<&str> {
+    if rest.is_empty() {
+        return Some(rest);
+    }
+    rest.starts_with([' ', '\t', '\r', '\n'])
+        .then(|| skip_space(rest))
+}
+
+fn skip_space(rest: &str) -> &str {
+    rest.trim_start_matches([' ', '\t', '\r', '\n'])
+}
+
+/// Reads `name`, then `=` and a quoted value, in what is left of the declaration, and gives the
+/// value and what follows it.
+fn declaration_part<'a>(rest: &'a str, name: &str) -> Option<(&'a str, &'a str)> {
+    let rest = skip_space(rest.strip_prefix(name)?);
+    let rest = skip_space(rest.strip_prefix('=')?);
+    let quote = rest.chars().next()?;
+    if quote != '"' && quote != '\'' {
+        return None;
+    }
+    let after_quote = &rest[quote.len_utf8()..];
+    let end = after_quote.find(quote)?;
+    Some((&after_quote[..end], &after_quote[end + quote.len_utf8()..]))
+}
+
+/// Whether a text is an encoding name as the declaration writes it: a letter, then letters, digits,
+/// dots, underscores and dashes.
+fn is_encoding_name(name: &str) -> bool {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    first.is_ascii_alphabetic() && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
+}
+
+/// Reads a processing instruction: its target is a name without a colon, and it holds no character
+/// XML 1.0 forbids.
+fn check_instruction(e: &BytesPI<'_>, offset: u64) -> Result<(), UblError> {
+    let (Ok(target), Ok(content)) = (std::str::from_utf8(e.target()), std::str::from_utf8(e.content()))
+    else {
+        return Err(xml_error_at(NOT_A_NAME, offset));
+    };
+    check_characters(target, offset)?;
+    check_characters(content, offset)?;
+    // The parser gives the declaration its own event: this instruction is named like it, with
+    // anything but whitespace after the name.
+    if target == "xml" {
+        return Err(xml_error_at(MALFORMED_DECLARATION, offset));
+    }
+    // The name of the declaration is reserved in every spelling: PHP refuses `<?xmL?>`.
+    if target.eq_ignore_ascii_case("xml") {
+        return Err(xml_error_at(RESERVED_TARGET, offset));
+    }
+    // The parser reads the target up to the first whitespace: a name that does not end there, as
+    // `pi&amp;` in `<?pi&amp; x?>`, is not a name, which is what the grammar requires after a target.
+    if !is_ncname(target) {
+        return Err(xml_error_at(NOT_A_NAME, offset));
+    }
+    Ok(())
 }
 
 /// Counts the namespace declarations of an element before its name is looked up among them, and
 /// gives the count. They are attributes of the element, so there may be no more of them than an
 /// element may have attributes. With `in_scope`, the declarations of the open elements, they may not
-/// be more than [`MAX_NAMESPACE_DECLARATIONS`].
+/// be more than [`MAX_NAMESPACE_DECLARATIONS`]. Only the names are read here: a value may be long.
 fn check_declarations(e: &BytesStart<'_>, in_scope: usize, limits: ReaderLimits) -> Result<usize, UblError> {
     let mut count: usize = 0;
     for attribute in e.attributes().with_checks(false) {
-        // One that does not parse is refused when the node is built.
+        // One that does not parse is refused when the tag is read.
         let Ok(attribute) = attribute else {
             break;
         };
@@ -525,27 +674,230 @@ fn check_declarations(e: &BytesStart<'_>, in_scope: usize, limits: ReaderLimits)
     Ok(count)
 }
 
-/// The namespace URI of an element as the reader resolved it; an undeclared prefix is an error.
-fn namespace_of(reader: &NsReader<&[u8]>, ns_result: ResolveResult<'_>) -> Result<String, UblError> {
-    match ns_result {
-        ResolveResult::Bound(ns) => std::str::from_utf8(ns.into_inner())
-            .map(str::to_owned)
-            .map_err(|_| parse_error(reader, NOT_A_NAME)),
-        ResolveResult::Unbound => Ok(String::new()),
-        ResolveResult::Unknown(_) => Err(parse_error(reader, UNDECLARED_PREFIX)),
+/// The prefix bound and the namespace it is bound to, as the element that declares it says once the
+/// references in the value are read.
+struct Binding {
+    prefix: Arc<str>,
+    namespace: NamespaceUri,
+}
+
+impl Binding {
+    /// The prefix `xml`, which every document may use without declaring it.
+    fn prebound() -> Self {
+        Self {
+            prefix: Arc::from("xml"),
+            namespace: NamespaceUri::Other(Arc::from(XML_NAMESPACE)),
+        }
     }
 }
 
-/// Checks the element and depth limits and builds the node for an opening or self-closing tag.
-#[allow(clippy::too_many_arguments)]
-fn start_node(
-    reader: &mut NsReader<&[u8]>,
-    namespace: String,
+/// The latest declaration of a prefix that is in scope.
+fn lookup<'a>(bindings: &'a [Binding], prefix: &str) -> Option<&'a NamespaceUri> {
+    bindings
+        .iter()
+        .rev()
+        .find(|binding| &*binding.prefix == prefix)
+        .map(|binding| &binding.namespace)
+}
+
+/// Binds a prefix to a namespace name that the element declares. The name is read already: a
+/// reference in it gives the same result as the character it writes.
+fn declare(bindings: &mut Vec<Binding>, prefix: &str, uri: &str, offset: u64) -> Result<(), UblError> {
+    let reserved = prefix == "xmlns"
+        || uri == XMLNS_NAMESPACE
+        || (prefix == "xml" && uri != XML_NAMESPACE)
+        || (!prefix.is_empty() && prefix != "xml" && uri == XML_NAMESPACE);
+    if reserved {
+        return Err(xml_error_at(RESERVED_PREFIX, offset));
+    }
+    if !prefix.is_empty() && uri.is_empty() {
+        return Err(xml_error_at(EMPTY_NAMESPACE, offset));
+    }
+    bindings.push(Binding {
+        prefix: Arc::from(prefix),
+        namespace: NamespaceUri::of(uri),
+    });
+    Ok(())
+}
+
+/// What a start tag says of its element.
+struct StartTag {
+    namespace: NamespaceUri,
+    /// The attributes without a prefix.
+    attributes: Vec<(String, String)>,
+    /// How many declarations the tag made, which are bound now.
+    declared: usize,
+}
+
+/// Reads a tag as XML writes it: every value is read as an attribute value, a declaration binds a
+/// prefix, and an attribute with a prefix needs it declared in the tag or around it, wherever the
+/// declaration comes in the tag.
+fn read_tag(
     e: &BytesStart<'_>,
+    bindings: &mut Vec<Binding>,
+    limits: ReaderLimits,
+    total_text_bytes: &mut usize,
+    offset: u64,
+) -> Result<StartTag, UblError> {
+    check_tag_spacing(e.attributes_raw(), offset)?;
+    let raw_name = e.name();
+    let name = std::str::from_utf8(raw_name.as_ref()).map_err(|_| xml_error_at(NOT_A_NAME, offset))?;
+    if !is_xml_name(name.as_bytes()) {
+        return Err(xml_error_at(NOT_A_NAME, offset));
+    }
+    let (prefix, _) = name.split_once(':').unwrap_or(("", name));
+    if prefix == "xmlns" {
+        return Err(xml_error_at(RESERVED_PREFIX_IN_USE, offset));
+    }
+
+    let mut attributes = Vec::new();
+    let mut undeclared: Vec<String> = Vec::new();
+    let mut declared = 0usize;
+    let mut count = 0usize;
+    for attribute in e.attributes() {
+        let attribute = attribute.map_err(|error| xml_error_at_reason(&error.into(), offset))?;
+        let key = attribute.key.as_ref();
+        if !is_xml_name(key) {
+            return Err(xml_error_at(NOT_A_NAME, offset));
+        }
+        // A namespace declaration is one of the attributes of its element.
+        count += 1;
+        if count > limits.max_attributes_per_element {
+            return Err(UblError::LimitExceeded {
+                kind: LimitKind::MaxAttributesPerElement,
+                limit: limits.max_attributes_per_element,
+            });
+        }
+        // Markup does not start inside a value, whatever the parser reads after it.
+        if attribute.value.as_ref().contains(&b'<') {
+            return Err(xml_error_at(LT_IN_ATTRIBUTE, offset));
+        }
+        // The value as XML reads it: references decoded, a whitespace character written in it a space.
+        let value = attribute
+            .normalized_value(XmlVersion::Implicit1_0)
+            .map_err(|error| xml_error_at_reason(&error, offset))?;
+        check_characters(&value, offset)?;
+        *total_text_bytes = total_text_bytes
+            .saturating_add(key.len())
+            .saturating_add(value.len());
+        if *total_text_bytes > limits.max_text_bytes {
+            return Err(UblError::LimitExceeded {
+                kind: LimitKind::MaxTextBytes,
+                limit: limits.max_text_bytes,
+            });
+        }
+        let key = std::str::from_utf8(key).map_err(|_| xml_error_at(NOT_A_NAME, offset))?;
+        let (key_prefix, key_local) = key.split_once(':').unwrap_or(("", key));
+        match key_prefix {
+            // The default namespace.
+            "" if key_local == "xmlns" => {
+                declare(bindings, "", &value, offset)?;
+                declared += 1;
+            }
+            "xmlns" => {
+                declare(bindings, key_local, &value, offset)?;
+                declared += 1;
+            }
+            // An attribute with a prefix is in a namespace. PHP keeps those under a Clark-notation
+            // name that no model reads, so they are dropped here. A prefix that is not declared
+            // when the attribute is read may be declared later in the tag, so it is kept for then;
+            // that is the one case in which this is not an error, and a document of UBL has no
+            // attribute with a prefix but `xml:`.
+            _ if !key_prefix.is_empty() => {
+                if lookup(bindings, key_prefix).is_none() {
+                    undeclared.push(key_prefix.to_owned());
+                }
+            }
+            _ => attributes.push((key_local.to_owned(), value.into_owned())),
+        }
+    }
+
+    // The declarations of an element are in scope over its whole start tag: a declaration may come
+    // after an attribute that uses its prefix, as libxml and the namespace recommendation read it.
+    for prefix in &undeclared {
+        if lookup(bindings, prefix).is_none() {
+            return Err(xml_error_at(UNDECLARED_PREFIX, offset));
+        }
+    }
+
+    // The declarations of the element are in scope for its own name and its attributes.
+    let namespace = match prefix {
+        "" => lookup(bindings, "").cloned().unwrap_or(NamespaceUri::None),
+        _ => lookup(bindings, prefix)
+            .cloned()
+            .ok_or_else(|| xml_error_at(UNDECLARED_PREFIX, offset))?,
+    };
+    Ok(StartTag {
+        namespace,
+        attributes,
+        declared,
+    })
+}
+
+/// Reads over the text of a tag after the name of its element and refuses what the grammar of XML
+/// does not allow: an attribute that does not follow whitespace.
+fn check_tag_spacing(raw: &[u8], offset: u64) -> Result<(), UblError> {
+    let mut i = 0;
+    loop {
+        let before_space = i;
+        while i < raw.len() && is_blank(raw[i]) {
+            i += 1;
+        }
+        // The end of the tag, with the `/` of an empty element.
+        if i >= raw.len() || raw[i] == b'/' {
+            return Ok(());
+        }
+        if i == before_space {
+            return Err(xml_error_at(ATTRIBUTE_WITHOUT_SPACE, offset));
+        }
+        let name = i;
+        while i < raw.len() && is_name_byte(raw[i]) {
+            i += 1;
+        }
+        if i == name {
+            return Err(xml_error_at(NOT_A_NAME, offset));
+        }
+        while i < raw.len() && is_blank(raw[i]) {
+            i += 1;
+        }
+        if i >= raw.len() || raw[i] != b'=' {
+            return Err(xml_error_at("malformed attribute", offset));
+        }
+        i += 1;
+        while i < raw.len() && is_blank(raw[i]) {
+            i += 1;
+        }
+        let Some(&quote) = raw.get(i) else {
+            return Err(xml_error_at("ill-formed XML", offset));
+        };
+        if quote != b'"' && quote != b'\'' {
+            return Err(xml_error_at("malformed attribute", offset));
+        }
+        i += 1;
+        while i < raw.len() && raw[i] != quote {
+            i += 1;
+        }
+        if i >= raw.len() {
+            return Err(xml_error_at("ill-formed XML", offset));
+        }
+        i += 1;
+    }
+}
+
+/// Whether a byte may be in a name as the parser reads it: a letter, a digit, `_`, `.`, `-`, `:`, or
+/// a byte of a character outside ASCII, whose validity [`is_xml_name`] checks.
+const fn is_name_byte(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-' | b':') || byte >= 0x80
+}
+
+/// Checks the element and depth limits and builds the node for an opening or self-closing tag.
+fn start_node(
+    namespace: NamespaceUri,
+    e: &BytesStart<'_>,
+    attributes: Vec<(String, String)>,
     stack: &[XmlNode],
     total_elements: &mut usize,
     limits: ReaderLimits,
-    total_text_bytes: &mut usize,
     offset: u64,
 ) -> Result<XmlNode, UblError> {
     *total_elements = total_elements.saturating_add(1);
@@ -561,78 +913,11 @@ fn start_node(
             limit: limits.max_depth,
         });
     }
-    build_xml_node(reader, namespace, e, limits, total_text_bytes, offset)
-}
-
-fn build_xml_node(
-    reader: &mut NsReader<&[u8]>,
-    namespace: String,
-    e: &BytesStart<'_>,
-    limits: ReaderLimits,
-    total_text_bytes: &mut usize,
-    offset: u64,
-) -> Result<XmlNode, UblError> {
-    if !is_xml_name(e.name().as_ref()) {
-        return Err(UblError::XmlParse(format!("{NOT_A_NAME} (byte {offset})")));
-    }
-    let local_name = std::str::from_utf8(e.local_name().into_inner())
-        .map_err(|err| UblError::XmlParse(format!("{NOT_A_NAME}: {} (byte {offset})", err.valid_up_to())))?
-        .to_owned();
-
-    let mut attributes = Vec::new();
-    let mut attr_count: usize = 0;
-
-    for attr_res in e.attributes() {
-        let attr = attr_res.map_err(|error| xml_error(reader, quick_xml::Error::from(error)))?;
-        let key_bytes = attr.key.as_ref();
-        if !is_xml_name(key_bytes) {
-            return Err(UblError::XmlParse(format!("{NOT_A_NAME} (byte {offset})")));
-        }
-        // A namespace declaration is one of the attributes of its element.
-        attr_count = attr_count.saturating_add(1);
-        if attr_count > limits.max_attributes_per_element {
-            return Err(UblError::LimitExceeded {
-                kind: LimitKind::MaxAttributesPerElement,
-                limit: limits.max_attributes_per_element,
-            });
-        }
-        if key_bytes == b"xmlns" || key_bytes.starts_with(b"xmlns:") {
-            continue;
-        }
-        // An attribute with a prefix is in a namespace. PHP keeps those under a Clark-notation name that
-        // no model reads, so they are dropped here; an undeclared prefix is an error.
-        match reader.resolver_mut().resolve_attribute(attr.key).0 {
-            ResolveResult::Unbound => {}
-            ResolveResult::Bound(_) => continue,
-            ResolveResult::Unknown(_) => {
-                return Err(UblError::XmlParse(format!("{UNDECLARED_PREFIX} (byte {offset})")));
-            }
-        }
-        let key = std::str::from_utf8(attr.key.local_name().into_inner())
-            .map_err(|err| {
-                UblError::XmlParse(format!("{NOT_A_NAME}: {} (byte {offset})", err.valid_up_to()))
-            })?
-            .to_owned();
-        let val = attr
-            .normalized_value(XmlVersion::Implicit1_0)
-            .map_err(|error| xml_error(reader, error))?
-            .into_owned();
-        check_characters(&val, offset)?;
-        *total_text_bytes = total_text_bytes
-            .saturating_add(key.len())
-            .saturating_add(val.len());
-        if *total_text_bytes > limits.max_text_bytes {
-            return Err(UblError::LimitExceeded {
-                kind: LimitKind::MaxTextBytes,
-                limit: limits.max_text_bytes,
-            });
-        }
-        attributes.push((key, val));
-    }
-
+    let raw_name = e.name();
+    let name = std::str::from_utf8(raw_name.as_ref()).map_err(|_| xml_error_at(NOT_A_NAME, offset))?;
     Ok(XmlNode {
         namespace,
-        local_name,
+        local_name: name.rsplit_once(':').map_or(name, |(_, local)| local).to_owned(),
         attributes,
         text: String::new(),
         has_text_or_empty: false,
@@ -640,7 +925,8 @@ fn build_xml_node(
     })
 }
 
-/// Whether `raw` is an XML name, with or without a one-colon prefix.
+/// Whether `raw` is an XML name, with or without a one-colon prefix. The characters are those of
+/// XML 1.0 Fifth Edition, which libxml reads as well.
 fn is_xml_name(raw: &[u8]) -> bool {
     let Ok(name) = std::str::from_utf8(raw) else {
         return false;
@@ -654,6 +940,62 @@ fn is_xml_name(raw: &[u8]) -> bool {
 fn is_ncname(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(is_name_start_char) && chars.all(is_name_char)
+}
+/// Turns a parser error into a message with the reason and the byte offset, without what the document
+/// holds there (the parser's own text quotes names and entities).
+fn xml_error(reader: &NsReader<&[u8]>, error: impl Into<quick_xml::Error>) -> UblError {
+    let error = error.into();
+    match error_reason(&error) {
+        Ok(reason) => xml_error_at(reason, error_offset(reader)),
+        Err(error) => error,
+    }
+}
+
+/// The reason of a parser error: the parser's own text quotes names and entities of the document,
+/// so it is never repeated.
+fn error_reason(error: &quick_xml::Error) -> Result<&'static str, UblError> {
+    use quick_xml::Error;
+    Ok(match error {
+        Error::Io(_) => "the input could not be read",
+        Error::Syntax(_) => "malformed XML",
+        Error::IllFormed(_) => "ill-formed XML",
+        Error::InvalidAttr(_) => "malformed attribute",
+        Error::Encoding(_) => "the input is not UTF-8 text",
+        Error::Escape(_) => "malformed entity or character reference",
+        Error::Namespace(NamespaceError::UnknownPrefix(_)) => UNDECLARED_PREFIX,
+        // The parser has a limit of its own on the declarations of one element: it is this cap.
+        Error::Namespace(NamespaceError::TooManyDeclarations(_)) => {
+            return Err(UblError::LimitExceeded {
+                kind: LimitKind::MaxNamespaceDeclarations,
+                limit: MAX_NAMESPACE_DECLARATIONS,
+            });
+        }
+        Error::Namespace(_) => RESERVED_PREFIX,
+    })
+}
+
+/// The byte offset of an error: where the parser failed when it says so, and otherwise the end of
+/// the last event it read, which is the tag that was being checked.
+fn error_offset(reader: &NsReader<&[u8]>) -> u64 {
+    let failed_at = reader.error_position();
+    if failed_at == 0 {
+        reader.buffer_position()
+    } else {
+        failed_at
+    }
+}
+
+/// A parse error with its byte offset.
+fn parse_error(reader: &NsReader<&[u8]>, reason: &str) -> UblError {
+    xml_error_at(reason, error_offset(reader))
+}
+
+/// A parser error at the offset of the event it was found in.
+fn xml_error_at_reason(error: &quick_xml::Error, offset: u64) -> UblError {
+    match error_reason(error) {
+        Ok(reason) => xml_error_at(reason, offset),
+        Err(error) => error,
+    }
 }
 
 /// Adds character data or a resolved reference to the text node being collected. Whitespace outside the
@@ -1590,4 +1932,93 @@ fn parse_price(node: &XmlNode) -> Result<Price, UblError> {
             .map(str::to_owned),
         allowance_charge,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::{NamespaceUri, XmlNode, parse_bounded_tree};
+    use crate::{LimitKind, Reader, ReaderLimits, UblError};
+
+    impl XmlNode {
+        /// The children of the element.
+        pub(super) fn test_children(&self) -> &[XmlNode] {
+            &self.children
+        }
+
+        /// Whether two elements share one namespace: the kind for a UBL namespace, the one
+        /// allocation for any other.
+        pub(super) fn same_namespace_allocation(&self, other: &XmlNode) -> bool {
+            match (&self.namespace, &other.namespace) {
+                (NamespaceUri::Other(a), NamespaceUri::Other(b)) => Arc::ptr_eq(a, b),
+                (a, b) => std::mem::discriminant(a) == std::mem::discriminant(b),
+            }
+        }
+
+        /// Whether the element is in a UBL namespace, which no element holds a copy of.
+        pub(super) fn in_ubl_namespace(&self) -> bool {
+            matches!(
+                self.namespace,
+                NamespaceUri::None
+                    | NamespaceUri::Invoice
+                    | NamespaceUri::CreditNote
+                    | NamespaceUri::DebitNote
+                    | NamespaceUri::CommonAggregate
+                    | NamespaceUri::CommonBasic
+            )
+        }
+    }
+
+    const HEAD: &str = concat!(
+        r#"<Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2""#,
+        r#" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2""#,
+        r#" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2""#,
+    );
+
+    /// No element owns a copy of the namespace URI of its declaration: elements in one namespace of a
+    /// megabyte share one allocation, and the UBL namespaces are a kind.
+    #[test]
+    fn elements_share_the_namespace_of_their_declaration() {
+        let long = format!("urn:x:{}", "a".repeat(1_000_000));
+        let xml = format!(
+            "{HEAD} xmlns:p=\"{long}\">{}<p:a xmlns:p=\"urn:other\"/><cbc:Note/></Invoice>",
+            "<p:a/>".repeat(2_000)
+        );
+        let root = parse_bounded_tree(&xml, ReaderLimits::new()).expect("the document is read");
+        assert!(
+            root.in_ubl_namespace(),
+            "the root is in the UBL invoice namespace"
+        );
+        let children = root.test_children();
+        assert_eq!(children.len(), 2_002);
+        assert!(children[0].same_namespace_allocation(&children[1_999]));
+        assert!(
+            !children[0].in_ubl_namespace(),
+            "not a UBL namespace: the shared allocation"
+        );
+        // A declaration of another element is another binding, even for a name it shares.
+        assert!(!children[0].same_namespace_allocation(&children[2_000]));
+        assert!(children[2_001].in_ubl_namespace());
+    }
+
+    /// The name and the value of a namespace declaration are text of the document, and count towards
+    /// the limit on text like every other attribute.
+    #[test]
+    fn a_namespace_declaration_counts_towards_the_text_limit() {
+        let xml = format!("{HEAD} xmlns:p=\"{}\"/>", "a".repeat(2_000));
+        let error = Reader::with_limits(ReaderLimits::new().with_max_text_bytes(1_024))
+            .parse(&xml)
+            .expect_err("the declaration is more text than the limit allows");
+        assert!(
+            matches!(
+                error,
+                UblError::LimitExceeded {
+                    kind: LimitKind::MaxTextBytes,
+                    limit: 1_024
+                }
+            ),
+            "got {error:?}"
+        );
+    }
 }

@@ -193,11 +193,13 @@ fn refuses_non_finite_floats_and_text_that_is_not_a_decimal() {
     // An amount in a document that is not a decimal is refused, and the error names the element only.
     let err = Reader::new()
         .parse(
-            "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"\
-             xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">\
-             <cbc:ID>INV-1</cbc:ID>\
-             <cac:LegalMonetaryTotal xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">\
-             <cbc:PayableAmount>12.50secret</cbc:PayableAmount>\
+            // A line of a string with a `\` at its end starts without its whitespace: the space
+            // before an attribute is written out here.
+            "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" \
+             xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\"> \
+             <cbc:ID>INV-1</cbc:ID> \
+             <cac:LegalMonetaryTotal xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\"> \
+             <cbc:PayableAmount>12.50secret</cbc:PayableAmount> \
              </cac:LegalMonetaryTotal></Invoice>",
         )
         .expect_err("not a decimal");
