@@ -45,9 +45,34 @@ pub enum UblError {
     #[error("non-finite numeric value cannot be serialized to UBL XML")]
     InvalidNumber,
 
-    /// A date or time string could not be parsed.
+    /// A date or time string could not be parsed. The text names the expected form; it never quotes
+    /// the value that was read.
     #[error("invalid date or time value: {0}")]
     InvalidDateTime(String),
+
+    /// A value to be written contains a character that XML 1.0 does not allow (a control character
+    /// other than tab, line feed and carriage return, or U+FFFE or U+FFFF). PHP writes it unescaped.
+    #[error("{element} contains a character XML 1.0 does not allow (U+{code:04X})")]
+    InvalidXmlCharacter {
+        /// The element that was being written.
+        element: String,
+        /// The character's code point.
+        code: u32,
+    },
+
+    /// An attribute name to be written is not an XML name without a prefix. PHP throws a `ValueError`.
+    #[error("{element} has an attribute name that is not an XML name without a prefix")]
+    InvalidAttributeName {
+        /// The element that was being written.
+        element: String,
+    },
+
+    /// Two attributes with the same name are written on one element.
+    #[error("{element} has two attributes with the same name")]
+    DuplicateAttribute {
+        /// The element that was being written.
+        element: String,
+    },
 
     /// The XML input contains a `<!DOCTYPE ...>` declaration or DTD, which is forbidden.
     #[error("XML DOCTYPE and DTD declarations are disallowed")]
@@ -62,7 +87,8 @@ pub enum UblError {
         limit: usize,
     },
 
-    /// Malformed XML or unexpected structure while parsing.
+    /// Malformed XML or unexpected structure while parsing. The text says what is wrong and where (a
+    /// byte offset); it never quotes what the document holds.
     #[error("XML parse error: {0}")]
     XmlParse(String),
 
@@ -84,6 +110,11 @@ pub enum UblError {
         "file-path attachments are disabled; use Attachment::from_bytes or enable allow_file_attachments"
     )]
     FileAttachmentsDisabled,
+
+    /// The document is not UTF-8 XML 1.0: it declares another XML version or encoding. PHP reads
+    /// ISO-8859-1 documents by converting them.
+    #[error("unsupported XML version or encoding: {0}")]
+    UnsupportedXmlDeclaration(String),
 
     /// An attachment file could not be read or does not exist.
     #[error("attachment I/O error: {0}")]

@@ -16,6 +16,7 @@ use crate::model::{
     PaymentMeans, PaymentTerms, Price, ProjectReference, ReasonCode, ReceiptDocumentReference,
     SettlementPeriod, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal, UblDocument,
 };
+use crate::xml_writer::{is_name_char, is_name_start_char};
 use crate::{LimitKind, Schema, UblDate, UblError, UblTime};
 
 /// Default maximum raw XML input size (10 MiB).
@@ -225,12 +226,11 @@ impl XmlNode {
             .filter(move |c| c.namespace == ns && c.local_name == local)
     }
 
+    /// The text of the first child `ns:local` when it holds any; an empty element, or one that holds
+    /// whitespace only, reads as absent, as in PHP's parser.
     fn child_text(&self, ns: &str, local: &str) -> Option<&str> {
         let node = self.child(ns, local)?;
-        if !node.has_text_or_empty && node.text.is_empty() {
-            return None;
-        }
-        Some(node.text.as_str())
+        node.has_text_or_empty.then_some(node.text.as_str())
     }
 
     fn attr(&self, name: &str) -> Option<&str> {
@@ -241,150 +241,231 @@ impl XmlNode {
     }
 }
 
+const DECLARATION_NOT_FIRST: &str = "an XML declaration must come first in the document";
+const UNCLOSED_ELEMENT: &str = "the document ends inside an element";
+const CONTENT_OUTSIDE_ROOT: &str = "the document has content outside the root element";
+const UNDECLARED_PREFIX: &str = "the document uses a namespace prefix that is not declared";
+const NOT_A_NAME: &str = "the document has a name that is not an XML name";
+const FORBIDDEN_CHARACTER: &str = "the document holds a character that XML 1.0 does not allow";
+const UNKNOWN_ENTITY: &str = "the document holds a reference to an entity that is not defined";
+const INVALID_REFERENCE: &str = "the document holds a character reference that is not valid";
+
 fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblError> {
     let mut reader = NsReader::from_str(xml);
-    reader.config_mut().check_end_names = true;
-    reader.config_mut().expand_empty_elements = false;
+    let config = reader.config_mut();
+    config.check_end_names = true;
+    config.check_comments = true;
+    config.expand_empty_elements = false;
 
     let mut stack: Vec<XmlNode> = Vec::new();
     let mut root: Option<XmlNode> = None;
     let mut total_elements: usize = 0;
     let mut total_text_bytes: usize = 0;
+    let mut first_event = true;
+    // Text and references that follow each other form one text node, as in PHP's parser.
+    let mut pending = String::new();
+
+    macro_rules! flush {
+        () => {
+            flush_pending(&mut stack, &mut pending, limits, &mut total_text_bytes)?
+        };
+    }
 
     loop {
-        let (ns_result, event) = reader
-            .read_resolved_event()
-            .map_err(|e| UblError::XmlParse(e.to_string()))?;
+        let (ns_result, event) = match reader.read_resolved_event() {
+            Ok(read) => read,
+            Err(error) => return Err(xml_error(&reader, error)),
+        };
+        // The namespace is copied out so that the reader can be used again while the element is built.
+        let namespace = namespace_of(ns_result)?;
+        let at_start = first_event;
+        first_event = false;
 
-        match event {
+        match &event {
+            Event::Decl(declaration) => {
+                if !at_start {
+                    return Err(UblError::XmlParse(DECLARATION_NOT_FIRST.to_owned()));
+                }
+                let version = declaration.version().map_err(|error| xml_error(&reader, error))?;
+                let utf8 = match declaration.encoding() {
+                    None => true,
+                    Some(encoding) => {
+                        let encoding =
+                            encoding.map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
+                        encoding.eq_ignore_ascii_case(b"utf-8") || encoding.eq_ignore_ascii_case(b"utf8")
+                    }
+                };
+                if !version.eq_ignore_ascii_case(b"1.0") || !utf8 {
+                    return Err(UblError::UnsupportedXmlDeclaration(
+                        "only XML 1.0 in UTF-8 is read".to_owned(),
+                    ));
+                }
+            }
             Event::DocType(_) => return Err(UblError::DisallowedDtd),
-            Event::Start(ref e) => {
-                total_elements = total_elements.saturating_add(1);
-                if total_elements > limits.max_elements {
-                    return Err(UblError::LimitExceeded {
-                        kind: LimitKind::MaxElements,
-                        limit: limits.max_elements,
-                    });
-                }
-                let next_depth = stack.len().saturating_add(1);
-                if next_depth > limits.max_depth {
-                    return Err(UblError::LimitExceeded {
-                        kind: LimitKind::MaxDepth,
-                        limit: limits.max_depth,
-                    });
-                }
-                let node = build_xml_node(ns_result, e, limits, &mut total_text_bytes)?;
+            Event::Start(e) => {
+                flush!();
+                let node = start_node(
+                    &mut reader,
+                    namespace,
+                    e,
+                    &stack,
+                    &mut total_elements,
+                    limits,
+                    &mut total_text_bytes,
+                )?;
                 stack.push(node);
             }
-            Event::Empty(ref e) => {
-                total_elements = total_elements.saturating_add(1);
-                if total_elements > limits.max_elements {
-                    return Err(UblError::LimitExceeded {
-                        kind: LimitKind::MaxElements,
-                        limit: limits.max_elements,
-                    });
-                }
-                let next_depth = stack.len().saturating_add(1);
-                if next_depth > limits.max_depth {
-                    return Err(UblError::LimitExceeded {
-                        kind: LimitKind::MaxDepth,
-                        limit: limits.max_depth,
-                    });
-                }
-                let mut node = build_xml_node(ns_result, e, limits, &mut total_text_bytes)?;
+            Event::Empty(e) => {
+                flush!();
+                let mut node = start_node(
+                    &mut reader,
+                    namespace,
+                    e,
+                    &stack,
+                    &mut total_elements,
+                    limits,
+                    &mut total_text_bytes,
+                )?;
                 node.has_text_or_empty = false;
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(node);
                 } else if root.is_none() {
                     root = Some(node);
                 } else {
-                    return Err(UblError::XmlParse(
-                        "multiple root elements in XML document".to_owned(),
-                    ));
+                    return Err(UblError::XmlParse(MULTIPLE_ROOTS.to_owned()));
                 }
             }
             Event::End(_) => {
+                flush!();
                 let Some(finished) = stack.pop() else {
-                    return Err(UblError::XmlParse("unexpected closing XML tag".to_owned()));
+                    return Err(UblError::XmlParse(
+                        "the document has a closing tag without an opening tag".to_owned(),
+                    ));
                 };
                 if let Some(parent) = stack.last_mut() {
                     parent.children.push(finished);
                 } else if root.is_none() {
                     root = Some(finished);
                 } else {
-                    return Err(UblError::XmlParse(
-                        "multiple root elements in XML document".to_owned(),
-                    ));
+                    return Err(UblError::XmlParse(MULTIPLE_ROOTS.to_owned()));
                 }
             }
-            Event::Text(ref e) => {
-                if let Some(current) = stack.last_mut() {
-                    let text = e
-                        .xml_content(XmlVersion::Implicit1_0)
-                        .map_err(|err| UblError::XmlParse(err.to_string()))?;
-                    if !text.is_empty() {
-                        append_bounded_text(current, &text, limits, &mut total_text_bytes)?;
-                    }
-                }
+            Event::Text(e) => {
+                let text = e
+                    .xml_content(XmlVersion::Implicit1_0)
+                    .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
+                // Only a carriage return written in the document is a line end; one that comes from a
+                // reference (`&#13;`) stays, so `&#13;` followed by a line feed reads as `\r\n`.
+                let text = normalize_line_ends(&text);
+                hold_text(&mut stack, &mut pending, &text, limits, &mut total_text_bytes)?;
             }
-            Event::CData(ref e) => {
-                if let Some(current) = stack.last_mut() {
-                    let text = e
-                        .xml_content(XmlVersion::Implicit1_0)
-                        .map_err(|err| UblError::XmlParse(err.to_string()))?;
-                    if !text.is_empty() {
-                        append_bounded_text(current, &text, limits, &mut total_text_bytes)?;
-                    }
-                }
+            Event::GeneralRef(e) => {
+                let name = e
+                    .xml_content(XmlVersion::Implicit1_0)
+                    .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
+                let resolved = resolve_xml_entity(&name)?;
+                hold_text(&mut stack, &mut pending, &resolved, limits, &mut total_text_bytes)?;
             }
-            Event::GeneralRef(ref e) => {
-                if let Some(current) = stack.last_mut() {
-                    let name = e
-                        .xml_content(XmlVersion::Implicit1_0)
-                        .map_err(|err| UblError::XmlParse(err.to_string()))?;
-                    let resolved = resolve_xml_entity(&name)?;
-                    append_bounded_text(current, &resolved, limits, &mut total_text_bytes)?;
-                }
+            Event::CData(e) => {
+                flush!();
+                let text = e
+                    .xml_content(XmlVersion::Implicit1_0)
+                    .map_err(|error| xml_error(&reader, quick_xml::Error::from(error)))?;
+                hold_cdata(&mut stack, &text, limits, &mut total_text_bytes)?;
             }
-            Event::Decl(_) | Event::Comment(_) | Event::PI(_) => {}
+            Event::Comment(_) | Event::PI(_) => flush!(),
             Event::Eof => break,
         }
     }
 
+    flush!();
     if !stack.is_empty() {
-        return Err(UblError::XmlParse("unclosed XML element".to_owned()));
+        return Err(UblError::XmlParse(UNCLOSED_ELEMENT.to_owned()));
     }
 
-    root.ok_or_else(|| UblError::XmlParse("empty XML document".to_owned()))
+    root.ok_or_else(|| UblError::XmlParse("the document holds no XML element".to_owned()))
+}
+
+const MULTIPLE_ROOTS: &str = "the document has more than one root element";
+
+/// Turns a parser error into a message with the reason and the byte offset, without what the document
+/// holds there (the parser's own text quotes names and entities).
+fn xml_error(reader: &NsReader<&[u8]>, error: impl Into<quick_xml::Error>) -> UblError {
+    use quick_xml::Error;
+    let error = error.into();
+    let reason = match &error {
+        Error::Io(_) => "the input could not be read",
+        Error::Syntax(_) => "malformed XML",
+        Error::IllFormed(_) => "ill-formed XML",
+        Error::InvalidAttr(_) => "malformed attribute",
+        Error::Encoding(_) => "the input is not UTF-8 text",
+        Error::Escape(_) => "malformed entity or character reference",
+        Error::Namespace(_) => UNDECLARED_PREFIX,
+    };
+    UblError::XmlParse(format!("{reason} (byte {})", reader.error_position()))
+}
+
+/// The namespace URI of an element as the reader resolved it; an undeclared prefix is an error.
+fn namespace_of(ns_result: ResolveResult<'_>) -> Result<String, UblError> {
+    match ns_result {
+        ResolveResult::Bound(ns) => std::str::from_utf8(ns.into_inner())
+            .map(str::to_owned)
+            .map_err(|_| UblError::XmlParse(NOT_A_NAME.to_owned())),
+        ResolveResult::Unbound => Ok(String::new()),
+        ResolveResult::Unknown(_) => Err(UblError::XmlParse(UNDECLARED_PREFIX.to_owned())),
+    }
+}
+
+/// Checks the element and depth limits and builds the node for an opening or self-closing tag.
+#[allow(clippy::too_many_arguments)]
+fn start_node(
+    reader: &mut NsReader<&[u8]>,
+    namespace: String,
+    e: &BytesStart<'_>,
+    stack: &[XmlNode],
+    total_elements: &mut usize,
+    limits: ReaderLimits,
+    total_text_bytes: &mut usize,
+) -> Result<XmlNode, UblError> {
+    *total_elements = total_elements.saturating_add(1);
+    if *total_elements > limits.max_elements {
+        return Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxElements,
+            limit: limits.max_elements,
+        });
+    }
+    if stack.len() >= limits.max_depth {
+        return Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxDepth,
+            limit: limits.max_depth,
+        });
+    }
+    build_xml_node(reader, namespace, e, limits, total_text_bytes)
 }
 
 fn build_xml_node(
-    ns_result: ResolveResult<'_>,
+    reader: &mut NsReader<&[u8]>,
+    namespace: String,
     e: &BytesStart<'_>,
     limits: ReaderLimits,
     total_text_bytes: &mut usize,
 ) -> Result<XmlNode, UblError> {
-    let namespace = match ns_result {
-        ResolveResult::Bound(ns) => std::str::from_utf8(ns.into_inner())
-            .map_err(|err| UblError::XmlParse(err.to_string()))?
-            .to_owned(),
-        ResolveResult::Unbound => String::new(),
-        ResolveResult::Unknown(prefix) => {
-            let p = String::from_utf8_lossy(&prefix);
-            return Err(UblError::XmlParse(format!("unbound XML namespace prefix: {p}")));
-        }
-    };
-
+    if !is_xml_name(e.name().as_ref()) {
+        return Err(UblError::XmlParse(NOT_A_NAME.to_owned()));
+    }
     let local_name = std::str::from_utf8(e.local_name().into_inner())
-        .map_err(|err| UblError::XmlParse(err.to_string()))?
+        .map_err(|err| UblError::XmlParse(format!("{NOT_A_NAME}: {}", err.valid_up_to())))?
         .to_owned();
 
     let mut attributes = Vec::new();
     let mut attr_count: usize = 0;
 
     for attr_res in e.attributes() {
-        let attr = attr_res.map_err(|err| UblError::XmlParse(err.to_string()))?;
+        let attr = attr_res.map_err(|error| xml_error(reader, quick_xml::Error::from(error)))?;
         let key_bytes = attr.key.as_ref();
+        if !is_xml_name(key_bytes) {
+            return Err(UblError::XmlParse(NOT_A_NAME.to_owned()));
+        }
         if key_bytes == b"xmlns" || key_bytes.starts_with(b"xmlns:") {
             continue;
         }
@@ -395,13 +476,21 @@ fn build_xml_node(
                 limit: limits.max_attributes_per_element,
             });
         }
+        // An attribute with a prefix is in a namespace. PHP keeps those under a Clark-notation name that
+        // no model reads, so they are dropped here; an undeclared prefix is an error.
+        match reader.resolver_mut().resolve_attribute(attr.key).0 {
+            ResolveResult::Unbound => {}
+            ResolveResult::Bound(_) => continue,
+            ResolveResult::Unknown(_) => return Err(UblError::XmlParse(UNDECLARED_PREFIX.to_owned())),
+        }
         let key = std::str::from_utf8(attr.key.local_name().into_inner())
-            .map_err(|err| UblError::XmlParse(err.to_string()))?
+            .map_err(|err| UblError::XmlParse(format!("{NOT_A_NAME}: {}", err.valid_up_to())))?
             .to_owned();
         let val = attr
             .normalized_value(XmlVersion::Implicit1_0)
-            .map_err(|err| UblError::XmlParse(err.to_string()))?
+            .map_err(|error| xml_error(reader, error))?
             .into_owned();
+        check_characters(&val)?;
         *total_text_bytes = total_text_bytes
             .saturating_add(key.len())
             .saturating_add(val.len());
@@ -419,17 +508,47 @@ fn build_xml_node(
         local_name,
         attributes,
         text: String::new(),
-        has_text_or_empty: true,
+        has_text_or_empty: false,
         children: Vec::new(),
     })
 }
 
-fn append_bounded_text(
-    node: &mut XmlNode,
+/// Whether `raw` is an XML name, with or without a one-colon prefix.
+fn is_xml_name(raw: &[u8]) -> bool {
+    let Ok(name) = std::str::from_utf8(raw) else {
+        return false;
+    };
+    match name.split_once(':') {
+        None => is_ncname(name),
+        Some((prefix, local)) => is_ncname(prefix) && is_ncname(local),
+    }
+}
+
+fn is_ncname(name: &str) -> bool {
+    let mut chars = name.chars();
+    chars.next().is_some_and(is_name_start_char) && chars.all(is_name_char)
+}
+
+/// Adds character data or a resolved reference to the text node being collected. Whitespace outside the
+/// root element is allowed; anything else there is an error, as in PHP's parser.
+fn hold_text(
+    stack: &mut [XmlNode],
+    pending: &mut String,
     text: &str,
     limits: ReaderLimits,
     total_text_bytes: &mut usize,
 ) -> Result<(), UblError> {
+    if stack.is_empty() {
+        return if text.bytes().all(is_blank) {
+            Ok(())
+        } else {
+            Err(UblError::XmlParse(CONTENT_OUTSIDE_ROOT.to_owned()))
+        };
+    }
+    if text.is_empty() {
+        return Ok(());
+    }
+    check_characters(text)?;
     *total_text_bytes = total_text_bytes.saturating_add(text.len());
     if *total_text_bytes > limits.max_text_bytes {
         return Err(UblError::LimitExceeded {
@@ -437,8 +556,89 @@ fn append_bounded_text(
             limit: limits.max_text_bytes,
         });
     }
-    node.text.push_str(text);
-    node.has_text_or_empty = true;
+    pending.push_str(text);
+    Ok(())
+}
+
+/// XML's line-end rule for character data written in the document: "\r\n" and "\r" are one "\n".
+fn normalize_line_ends(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\r') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    std::borrow::Cow::Owned(text.replace("\r\n", "\n").replace('\r', "\n"))
+}
+
+/// Ends the text node being collected: PHP's parser keeps it unless it is whitespace only, and then the
+/// element reads as empty.
+fn flush_pending(
+    stack: &mut [XmlNode],
+    pending: &mut String,
+    limits: ReaderLimits,
+    total_text_bytes: &mut usize,
+) -> Result<(), UblError> {
+    if pending.is_empty() {
+        return Ok(());
+    }
+    if pending.bytes().all(is_blank) || stack.is_empty() {
+        *total_text_bytes = total_text_bytes.saturating_sub(pending.len());
+        pending.clear();
+        return Ok(());
+    }
+    let Some(current) = stack.last_mut() else {
+        pending.clear();
+        return Err(UblError::XmlParse(CONTENT_OUTSIDE_ROOT.to_owned()));
+    };
+    if current.text.len().saturating_add(pending.len()) > limits.max_text_bytes {
+        return Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxTextBytes,
+            limit: limits.max_text_bytes,
+        });
+    }
+    current.text.push_str(pending);
+    current.has_text_or_empty = true;
+    pending.clear();
+    Ok(())
+}
+
+/// Adds a CDATA section; it is its own text node, kept unless it is whitespace only.
+fn hold_cdata(
+    stack: &mut [XmlNode],
+    text: &str,
+    limits: ReaderLimits,
+    total_text_bytes: &mut usize,
+) -> Result<(), UblError> {
+    if stack.is_empty() {
+        return Err(UblError::XmlParse(CONTENT_OUTSIDE_ROOT.to_owned()));
+    }
+    if text.is_empty() || text.bytes().all(is_blank) {
+        return Ok(());
+    }
+    check_characters(text)?;
+    *total_text_bytes = total_text_bytes.saturating_add(text.len());
+    if *total_text_bytes > limits.max_text_bytes {
+        return Err(UblError::LimitExceeded {
+            kind: LimitKind::MaxTextBytes,
+            limit: limits.max_text_bytes,
+        });
+    }
+    if let Some(current) = stack.last_mut() {
+        current.text.push_str(text);
+        current.has_text_or_empty = true;
+    }
+    Ok(())
+}
+
+const fn is_blank(byte: u8) -> bool {
+    matches!(byte, b' ' | b'\t' | b'\n' | b'\r')
+}
+
+fn check_characters(text: &str) -> Result<(), UblError> {
+    if text
+        .chars()
+        .any(|ch| matches!(u32::from(ch), 0x00..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F | 0xFFFE | 0xFFFF))
+    {
+        return Err(UblError::XmlParse(FORBIDDEN_CHARACTER.to_owned()));
+    }
     Ok(())
 }
 
@@ -450,54 +650,78 @@ fn resolve_xml_entity(name: &str) -> Result<String, UblError> {
         "quot" => Ok("\"".to_owned()),
         "apos" => Ok("'".to_owned()),
         _ if name.starts_with('#') => {
-            let num_str = &name[1..];
-            let code = if let Some(hex) = num_str.strip_prefix('x').or_else(|| num_str.strip_prefix('X')) {
+            let reference = &name[1..];
+            let code = if let Some(hex) = reference.strip_prefix('x') {
                 u32::from_str_radix(hex, 16)
             } else {
-                num_str.parse::<u32>()
+                reference.parse::<u32>()
             }
-            .map_err(|_| UblError::XmlParse(format!("invalid numeric character reference: &{name};")))?;
-            let ch = char::from_u32(code).ok_or_else(|| {
-                UblError::XmlParse(format!("invalid Unicode scalar in reference: &{name};"))
-            })?;
-            // Reject XML 1.0 disallowed control characters (except \t, \n, \r).
-            if matches!(code, 0x00..=0x08 | 0x0B | 0x0C | 0x0E..=0x1F) {
-                return Err(UblError::XmlParse(format!(
-                    "disallowed XML 1.0 control character: &{name};"
-                )));
+            .map_err(|_| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
+            if matches!(code, 0x0B | 0x0C) || (0x0E..=0x1F).contains(&code) {
+                return Err(UblError::XmlParse(INVALID_REFERENCE.to_owned()));
             }
+            let ch = char::from_u32(code).ok_or_else(|| UblError::XmlParse(INVALID_REFERENCE.to_owned()))?;
             Ok(ch.to_string())
         }
-        _ => Err(UblError::XmlParse(format!(
-            "disallowed or unknown XML entity reference: &{name};"
-        ))),
+        _ => Err(UblError::XmlParse(UNKNOWN_ENTITY.to_owned())),
     }
 }
 
-fn parse_f64(value: &str) -> Result<f64, UblError> {
-    let parsed: f64 = value
+/// Reads `cbc:$tag` of `node` as a date. An error names the element and never quotes its text.
+fn date_field(node: &XmlNode, tag: &'static str) -> Result<Option<UblDate>, UblError> {
+    node.child_text(Schema::CBC_NS, tag)
+        .map(|text| UblDate::parse(text).map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a date"))))
+        .transpose()
+}
+
+/// Reads `cbc:$tag` of `node` as a time of day. An error names the element and never quotes its text.
+fn time_field(node: &XmlNode, tag: &'static str) -> Result<Option<UblTime>, UblError> {
+    node.child_text(Schema::CBC_NS, tag)
+        .map(|text| UblTime::parse(text).map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a time"))))
+        .transpose()
+}
+
+/// Reads `cbc:$tag` of `node` as a decimal. Text that is not a decimal number, and values that are not
+/// finite, are errors where PHP's `floatval` reads a prefix or zero; an error names the element only.
+fn number_field(node: &XmlNode, tag: &'static str) -> Result<Option<f64>, UblError> {
+    node.child_text(Schema::CBC_NS, tag)
+        .map(|text| number_value(text, tag))
+        .transpose()
+}
+
+fn number_value(text: &str, tag: &str) -> Result<f64, UblError> {
+    let parsed: f64 = text
         .trim()
         .parse()
-        .map_err(|_| UblError::XmlParse(format!("invalid decimal value: {value}")))?;
+        .map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a decimal number")))?;
     if !parsed.is_finite() {
-        return Err(UblError::InvalidNumber);
+        return Err(UblError::XmlParse(format!("cbc:{tag} is not a finite number")));
     }
     Ok(parsed)
 }
 
-fn parse_i32(value: &str) -> Result<i32, UblError> {
-    value
-        .trim()
-        .parse::<i32>()
-        .map_err(|_| UblError::XmlParse(format!("invalid integer value: {value}")))
+/// Reads `cbc:$tag` of `node` as a whole number. Other text is an error where PHP's `(int)` reads a
+/// prefix or zero; an error names the element only.
+fn integer_field(node: &XmlNode, tag: &'static str) -> Result<Option<i32>, UblError> {
+    node.child_text(Schema::CBC_NS, tag)
+        .map(|text| {
+            text.trim()
+                .parse::<i32>()
+                .map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a whole number")))
+        })
+        .transpose()
 }
 
-fn parse_bool(value: &str) -> Result<bool, UblError> {
-    match value.trim() {
-        "true" | "1" => Ok(true),
-        "false" | "0" => Ok(false),
-        other => Err(UblError::XmlParse(format!("invalid boolean value: {other}"))),
-    }
+/// Reads `cbc:$tag` of `node` as `true` or `false` (`1` and `0` too). Other text is an error, and an
+/// empty element reads as absent, where PHP takes any other non-empty text as `true`.
+fn bool_field(node: &XmlNode, tag: &'static str) -> Result<Option<bool>, UblError> {
+    node.child_text(Schema::CBC_NS, tag)
+        .map(|text| match text {
+            "true" | "1" => Ok(true),
+            "false" | "0" => Ok(false),
+            _ => Err(UblError::XmlParse(format!("cbc:{tag} is not true or false"))),
+        })
+        .transpose()
 }
 
 fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
@@ -508,37 +732,19 @@ fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
         .map(str::to_owned);
     inv.profile_id = node.child_text(Schema::CBC_NS, "ProfileID").map(str::to_owned);
     inv.id = node.child_text(Schema::CBC_NS, "ID").map(str::to_owned);
-    inv.copy_indicator = match node.child_text(Schema::CBC_NS, "CopyIndicator") {
-        Some(v) => Some(parse_bool(v)?),
-        None => None,
-    };
-    inv.issue_date = match node.child_text(Schema::CBC_NS, "IssueDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
-    inv.issue_time = match node.child_text(Schema::CBC_NS, "IssueTime") {
-        Some(v) => Some(UblTime::parse(v)?),
-        None => None,
-    };
-    inv.due_date = match node.child_text(Schema::CBC_NS, "DueDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    inv.copy_indicator = bool_field(node, "CopyIndicator")?;
+    inv.issue_date = date_field(node, "IssueDate")?;
+    inv.issue_time = time_field(node, "IssueTime")?;
+    inv.due_date = date_field(node, "DueDate")?;
     inv.document_currency_code = node
         .child_text(Schema::CBC_NS, "DocumentCurrencyCode")
         .map(str::to_owned);
     inv.tax_currency_code = node
         .child_text(Schema::CBC_NS, "TaxCurrencyCode")
         .map(str::to_owned);
-    inv.invoice_type_code = match node.child_text(Schema::CBC_NS, "InvoiceTypeCode") {
-        Some(v) => Some(parse_i32(v)?),
-        None => None,
-    };
+    inv.invoice_type_code = integer_field(node, "InvoiceTypeCode")?;
     inv.note = node.child_text(Schema::CBC_NS, "Note").map(str::to_owned);
-    inv.tax_point_date = match node.child_text(Schema::CBC_NS, "TaxPointDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    inv.tax_point_date = date_field(node, "TaxPointDate")?;
     inv.buyer_reference = node
         .child_text(Schema::CBC_NS, "BuyerReference")
         .map(str::to_owned);
@@ -634,8 +840,8 @@ fn parse_invoice(node: &XmlNode) -> Result<Invoice, UblError> {
 
 fn parse_credit_note(node: &XmlNode) -> Result<CreditNote, UblError> {
     let mut inner = parse_invoice(node)?;
-    if let Some(code) = node.child_text(Schema::CBC_NS, "CreditNoteTypeCode") {
-        inner.invoice_type_code = Some(parse_i32(code)?);
+    if let Some(code) = integer_field(node, "CreditNoteTypeCode")? {
+        inner.invoice_type_code = Some(code);
     }
     inner.invoice_lines = None;
 
@@ -827,10 +1033,7 @@ fn parse_payee_party(node: &XmlNode) -> PayeeParty {
 }
 
 fn parse_delivery(node: &XmlNode) -> Result<Delivery, UblError> {
-    let actual_delivery_date = match node.child_text(Schema::CBC_NS, "ActualDeliveryDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    let actual_delivery_date = date_field(node, "ActualDeliveryDate")?;
     let delivery_location = node
         .child(Schema::CAC_NS, "DeliveryLocation")
         .and_then(|dl| dl.child(Schema::CAC_NS, "Address"))
@@ -845,10 +1048,7 @@ fn parse_delivery(node: &XmlNode) -> Result<Delivery, UblError> {
 
 fn parse_payment_means(node: &XmlNode) -> Result<PaymentMeans, UblError> {
     let code_el = node.child(Schema::CBC_NS, "PaymentMeansCode");
-    let payment_due_date = match node.child_text(Schema::CBC_NS, "PaymentDueDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    let payment_due_date = date_field(node, "PaymentDueDate")?;
     Ok(PaymentMeans {
         payment_means_code: code_el.filter(|n| n.has_text_or_empty).map(|n| n.text.clone()),
         payment_means_code_attributes: code_el.map(|n| n.attributes.clone()).unwrap_or_default(),
@@ -891,14 +1091,8 @@ fn parse_payment_mandate(node: &XmlNode) -> PaymentMandate {
 }
 
 fn parse_payment_terms(node: &XmlNode) -> Result<PaymentTerms, UblError> {
-    let settlement_discount_percent = match node.child_text(Schema::CBC_NS, "SettlementDiscountPercent") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
-    let amount = match node.child_text(Schema::CBC_NS, "Amount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let settlement_discount_percent = number_field(node, "SettlementDiscountPercent")?;
+    let amount = number_field(node, "Amount")?;
     let settlement_period = match node.child(Schema::CAC_NS, "SettlementPeriod") {
         Some(el) => Some(parse_settlement_period(el)?),
         None => None,
@@ -912,30 +1106,15 @@ fn parse_payment_terms(node: &XmlNode) -> Result<PaymentTerms, UblError> {
 }
 
 fn parse_settlement_period(node: &XmlNode) -> Result<SettlementPeriod, UblError> {
-    let start_date = match node.child_text(Schema::CBC_NS, "StartDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
-    let end_date = match node.child_text(Schema::CBC_NS, "EndDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    let start_date = date_field(node, "StartDate")?;
+    let end_date = date_field(node, "EndDate")?;
     Ok(SettlementPeriod { start_date, end_date })
 }
 
 fn parse_invoice_period(node: &XmlNode) -> Result<InvoicePeriod, UblError> {
-    let start_date = match node.child_text(Schema::CBC_NS, "StartDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
-    let end_date = match node.child_text(Schema::CBC_NS, "EndDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
-    let description_code = match node.child_text(Schema::CBC_NS, "DescriptionCode") {
-        Some(v) => Some(parse_i32(v)?),
-        None => None,
-    };
+    let start_date = date_field(node, "StartDate")?;
+    let end_date = date_field(node, "EndDate")?;
+    let description_code = integer_field(node, "DescriptionCode")?;
     Ok(InvoicePeriod {
         start_date,
         end_date,
@@ -944,10 +1123,7 @@ fn parse_invoice_period(node: &XmlNode) -> Result<InvoicePeriod, UblError> {
 }
 
 fn parse_order_reference(node: &XmlNode) -> Result<OrderReference, UblError> {
-    let issue_date = match node.child_text(Schema::CBC_NS, "IssueDate") {
-        Some(v) => Some(UblDate::parse(v)?),
-        None => None,
-    };
+    let issue_date = date_field(node, "IssueDate")?;
     Ok(OrderReference {
         id: node.child_text(Schema::CBC_NS, "ID").map(str::to_owned),
         sales_order_id: node.child_text(Schema::CBC_NS, "SalesOrderID").map(str::to_owned),
@@ -958,10 +1134,7 @@ fn parse_order_reference(node: &XmlNode) -> Result<OrderReference, UblError> {
 fn parse_billing_reference(node: &XmlNode) -> Result<BillingReference, UblError> {
     let idr = match node.child(Schema::CAC_NS, "InvoiceDocumentReference") {
         Some(el) => {
-            let issue_date = match el.child_text(Schema::CBC_NS, "IssueDate") {
-                Some(v) => Some(UblDate::parse(v)?),
-                None => None,
-            };
+            let issue_date = date_field(el, "IssueDate")?;
             Some(InvoiceDocumentReference {
                 original_invoice_id: el.child_text(Schema::CBC_NS, "ID").map(str::to_owned),
                 issue_date,
@@ -1007,22 +1180,13 @@ fn parse_attachment(node: &XmlNode) -> Attachment {
 fn parse_allowance_charge(node: &XmlNode) -> Result<AllowanceCharge, UblError> {
     let charge_indicator = node
         .child_text(Schema::CBC_NS, "ChargeIndicator")
-        .is_some_and(|v| v.trim() == "true");
+        .is_some_and(|v| v == "true");
     let allowance_charge_reason_code = node
         .child_text(Schema::CBC_NS, "AllowanceChargeReasonCode")
         .map(ReasonCode::parse);
-    let multiplier_factor_numeric = match node.child_text(Schema::CBC_NS, "MultiplierFactorNumeric") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
-    let base_amount = match node.child_text(Schema::CBC_NS, "BaseAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
-    let amount = match node.child_text(Schema::CBC_NS, "Amount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let multiplier_factor_numeric = number_field(node, "MultiplierFactorNumeric")?;
+    let base_amount = number_field(node, "BaseAmount")?;
+    let amount = number_field(node, "Amount")?;
     let tax_category = match node.child(Schema::CAC_NS, "TaxCategory") {
         Some(el) => Some(parse_tax_category(el)?),
         None => None,
@@ -1042,10 +1206,7 @@ fn parse_allowance_charge(node: &XmlNode) -> Result<AllowanceCharge, UblError> {
 
 fn parse_tax_category(node: &XmlNode) -> Result<TaxCategory, UblError> {
     let id_el = node.child(Schema::CBC_NS, "ID");
-    let percent = match node.child_text(Schema::CBC_NS, "Percent") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let percent = number_field(node, "Percent")?;
     let tax_scheme = node.child(Schema::CAC_NS, "TaxScheme").map(parse_tax_scheme);
     Ok(TaxCategory {
         id: id_el.filter(|n| n.has_text_or_empty).map(|n| n.text.clone()),
@@ -1064,10 +1225,7 @@ fn parse_tax_category(node: &XmlNode) -> Result<TaxCategory, UblError> {
 
 fn parse_classified_tax_category(node: &XmlNode) -> Result<ClassifiedTaxCategory, UblError> {
     let id_el = node.child(Schema::CBC_NS, "ID");
-    let percent = match node.child_text(Schema::CBC_NS, "Percent") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let percent = number_field(node, "Percent")?;
     let tax_scheme = node.child(Schema::CAC_NS, "TaxScheme").map(parse_tax_scheme);
     Ok(ClassifiedTaxCategory {
         id: id_el.filter(|n| n.has_text_or_empty).map(|n| n.text.clone()),
@@ -1086,10 +1244,7 @@ fn parse_classified_tax_category(node: &XmlNode) -> Result<ClassifiedTaxCategory
 }
 
 fn parse_tax_total(node: &XmlNode) -> Result<TaxTotal, UblError> {
-    let tax_amount = match node.child_text(Schema::CBC_NS, "TaxAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let tax_amount = number_field(node, "TaxAmount")?;
     let mut subtotals = Vec::new();
     for el in node.children_named(Schema::CAC_NS, "TaxSubtotal") {
         subtotals.push(parse_tax_sub_total(el)?);
@@ -1101,18 +1256,9 @@ fn parse_tax_total(node: &XmlNode) -> Result<TaxTotal, UblError> {
 }
 
 fn parse_tax_sub_total(node: &XmlNode) -> Result<TaxSubTotal, UblError> {
-    let taxable_amount = match node.child_text(Schema::CBC_NS, "TaxableAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
-    let tax_amount = match node.child_text(Schema::CBC_NS, "TaxAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
-    let percent = match node.child_text(Schema::CBC_NS, "Percent") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let taxable_amount = number_field(node, "TaxableAmount")?;
+    let tax_amount = number_field(node, "TaxAmount")?;
+    let percent = number_field(node, "Percent")?;
     let tax_category = match node.child(Schema::CAC_NS, "TaxCategory") {
         Some(el) => Some(parse_tax_category(el)?),
         None => None,
@@ -1126,12 +1272,7 @@ fn parse_tax_sub_total(node: &XmlNode) -> Result<TaxSubTotal, UblError> {
 }
 
 fn parse_legal_monetary_total(node: &XmlNode) -> Result<LegalMonetaryTotal, UblError> {
-    let opt_f64 = |tag: &str| -> Result<Option<f64>, UblError> {
-        match node.child_text(Schema::CBC_NS, tag) {
-            Some(v) => Ok(Some(parse_f64(v)?)),
-            None => Ok(None),
-        }
-    };
+    let opt_f64 = |tag: &'static str| number_field(node, tag);
     Ok(LegalMonetaryTotal {
         line_extension_amount: opt_f64("LineExtensionAmount")?,
         tax_exclusive_amount: opt_f64("TaxExclusiveAmount")?,
@@ -1147,15 +1288,12 @@ fn parse_legal_monetary_total(node: &XmlNode) -> Result<LegalMonetaryTotal, UblE
 fn parse_line(node: &XmlNode, qty_tag: &str) -> Result<InvoiceLine, UblError> {
     let qty_el = node.child(Schema::CBC_NS, qty_tag);
     let invoiced_quantity = match qty_el.filter(|n| n.has_text_or_empty) {
-        Some(el) => Some(parse_f64(&el.text)?),
+        Some(el) => Some(number_value(&el.text, qty_tag)?),
         None => None,
     };
     let unit_code = qty_el.and_then(|el| el.attr("unitCode")).map(str::to_owned);
     let unit_code_list_id = qty_el.and_then(|el| el.attr("unitCodeListID")).map(str::to_owned);
-    let line_extension_amount = match node.child_text(Schema::CBC_NS, "LineExtensionAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let line_extension_amount = number_field(node, "LineExtensionAmount")?;
     let invoice_period = match node.child(Schema::CAC_NS, "InvoicePeriod") {
         Some(el) => Some(parse_invoice_period(el)?),
         None => None,
@@ -1258,13 +1396,10 @@ fn parse_commodity_classification(node: &XmlNode) -> CommodityClassification {
 }
 
 fn parse_price(node: &XmlNode) -> Result<Price, UblError> {
-    let price_amount = match node.child_text(Schema::CBC_NS, "PriceAmount") {
-        Some(v) => Some(parse_f64(v)?),
-        None => None,
-    };
+    let price_amount = number_field(node, "PriceAmount")?;
     let base_el = node.child(Schema::CBC_NS, "BaseQuantity");
     let base_quantity = match base_el.filter(|n| n.has_text_or_empty) {
-        Some(el) => Some(parse_f64(&el.text)?),
+        Some(el) => Some(number_value(&el.text, "BaseQuantity")?),
         None => None,
     };
     let allowance_charge = match node.child(Schema::CAC_NS, "AllowanceCharge") {

@@ -14,6 +14,7 @@ use crate::model::{
     Party, PartyTaxScheme, PayeeFinancialAccount, PayeeParty, PaymentMandate, PaymentMeans, PaymentTerms,
     Price, SettlementPeriod, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal,
 };
+use crate::number::php_float_to_string;
 use crate::xml_writer::XmlWriter;
 use crate::{LimitKind, NumberFormatter, Schema, UblError};
 
@@ -210,14 +211,7 @@ impl Generator {
     ) -> Result<String, UblError> {
         let mut w = XmlWriter::new();
         let root_tag = kind.tag_name();
-        w.open_element(
-            root_tag,
-            &[
-                ("xmlns", kind.namespace()),
-                ("xmlns:cbc", Schema::CBC_NS),
-                ("xmlns:cac", Schema::CAC_NS),
-            ],
-        );
+        w.open_root(root_tag, kind.namespace());
 
         w.optional_text_element("cbc:UBLVersionID", &[], doc.ubl_version_id.as_deref());
         w.optional_text_element("cbc:CustomizationID", &[], doc.customization_id.as_deref());
@@ -275,9 +269,7 @@ impl Generator {
             w.text_element("cbc:AccountingCostCode", &[], cost_code);
         }
 
-        if let Some(buyer_ref) = &doc.buyer_reference
-            && !php_empty_str(buyer_ref)
-        {
+        if let Some(buyer_ref) = &doc.buyer_reference {
             w.text_element("cbc:BuyerReference", &[], buyer_ref);
         }
 
@@ -375,7 +367,7 @@ impl Generator {
         }
 
         w.close_element(root_tag);
-        Ok(w.into_string())
+        w.finish()
     }
 
     fn write_additional_document_reference(
@@ -476,22 +468,41 @@ fn php_empty_str(s: &str) -> bool {
     s.is_empty() || s == "0"
 }
 
+/// Formats a float the way PHP's `(string) $float` does, with 14 significant digits, for the elements
+/// that PHP writes without `NumberFormatter::format` (`cbc:Percent` in a tax subtotal and
+/// `cbc:SettlementDiscountPercent`). Non-finite values are refused where PHP writes `INF` or `NAN`.
 fn format_raw_f64(value: f64) -> Result<String, UblError> {
     if !value.is_finite() {
         return Err(UblError::InvalidNumber);
     }
-    let normalized = if value == 0.0 { 0.0 } else { value };
-    Ok(format!("{normalized}"))
+    Ok(php_float_to_string(value))
 }
 
+/// Formats the scheme of `cbc:EndpointID` as PHP does: a numeric string becomes a four-digit number
+/// (`7` gives `0007`, `1.5` gives `0001`); any other string is written as it is. A number outside the
+/// range of a 64-bit integer is written as it is, where PHP's `sprintf('%04d', ...)` wraps it.
 fn format_endpoint_scheme_id(scheme_id: &str) -> String {
-    let trimmed = scheme_id.trim();
-    if !trimmed.is_empty()
-        && let Ok(num) = trimmed.parse::<i64>()
-    {
-        return format!("{num:04}");
+    let trimmed = scheme_id.trim_matches(|ch| matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{0B}' | '\u{0C}'));
+    if trimmed.is_empty() {
+        return scheme_id.to_owned();
     }
-    scheme_id.to_owned()
+    // Rust parses the same numeric strings PHP's `is_numeric` accepts, and nothing else but `inf`
+    // and `nan`, which are refused here.
+    let Ok(number) = trimmed.parse::<f64>() else {
+        return scheme_id.to_owned();
+    };
+    if let Ok(int) = trimmed.parse::<i64>() {
+        return format!("{int:04}");
+    }
+    if !number.is_finite() {
+        return scheme_id.to_owned();
+    }
+    let truncated = number.trunc();
+    if (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&truncated) {
+        format!("{:04}", truncated as i64)
+    } else {
+        scheme_id.to_owned()
+    }
 }
 
 fn write_simple_id_ref(w: &mut XmlWriter, tag: &str, id: Option<&str>) {

@@ -1,9 +1,15 @@
-//! Byte-exact XML writer matching `sabre/xml` + `libxml2` formatting.
+//! XML writer matching the output of `sabre/xml` (PHP's `XMLWriter`, one-space indent).
+
+use crate::{Schema, UblError};
 
 /// Minimal XML writer producing the exact byte format of `sabre/xml` (`XMLWriter` with 1-space indent).
+///
+/// Every name and value is checked while it is written. The first failure is kept and returned by
+/// [`XmlWriter::finish`]; after a failure the other methods do nothing.
 pub(crate) struct XmlWriter {
     buf: String,
     depth: usize,
+    error: Option<UblError>,
 }
 
 impl XmlWriter {
@@ -11,12 +17,29 @@ impl XmlWriter {
     pub(crate) fn new() -> Self {
         let mut buf = String::with_capacity(4096);
         buf.push_str("<?xml version=\"1.0\"?>\n");
-        Self { buf, depth: 0 }
+        Self {
+            buf,
+            depth: 0,
+            error: None,
+        }
     }
 
     /// Consumes the writer and returns the serialized XML string.
-    pub(crate) fn into_string(self) -> String {
-        self.buf
+    pub(crate) fn finish(self) -> Result<String, UblError> {
+        match self.error {
+            Some(error) => Err(error),
+            None => Ok(self.buf),
+        }
+    }
+
+    fn failed(&self) -> bool {
+        self.error.is_some()
+    }
+
+    fn fail(&mut self, error: UblError) {
+        if self.error.is_none() {
+            self.error = Some(error);
+        }
     }
 
     fn write_indent(&mut self) {
@@ -25,17 +48,71 @@ impl XmlWriter {
         }
     }
 
-    /// Opens an element with optional attributes and children, indented by 1 space per level.
-    pub(crate) fn open_element(&mut self, tag: &str, attrs: &[(&str, &str)]) {
+    /// Writes ` name="value"` for every attribute, after checking each name and value.
+    fn write_attributes(&mut self, tag: &str, attrs: &[(&str, &str)]) {
+        if attrs.len() > 1 {
+            let mut names: Vec<&str> = attrs.iter().map(|(name, _)| *name).collect();
+            names.sort_unstable();
+            if names.windows(2).any(|pair| pair[0] == pair[1]) {
+                self.fail(UblError::DuplicateAttribute {
+                    element: tag.to_owned(),
+                });
+                return;
+            }
+        }
+        for (name, value) in attrs {
+            if !is_attribute_name(name) {
+                self.fail(UblError::InvalidAttributeName {
+                    element: tag.to_owned(),
+                });
+                return;
+            }
+            if let Some(code) = first_forbidden_char(value) {
+                self.fail(UblError::InvalidXmlCharacter {
+                    element: tag.to_owned(),
+                    code,
+                });
+                return;
+            }
+            self.buf.push(' ');
+            self.buf.push_str(name);
+            self.buf.push_str("=\"");
+            escape_attr(&mut self.buf, value);
+            self.buf.push('"');
+        }
+    }
+
+    /// Opens the root element with its namespace and the `cbc` and `cac` prefixes.
+    pub(crate) fn open_root(&mut self, tag: &str, namespace: &str) {
         self.write_indent();
         self.buf.push('<');
         self.buf.push_str(tag);
-        for (k, v) in attrs {
+        for (name, value) in [
+            ("xmlns", namespace),
+            ("xmlns:cbc", Schema::CBC_NS),
+            ("xmlns:cac", Schema::CAC_NS),
+        ] {
             self.buf.push(' ');
-            self.buf.push_str(k);
+            self.buf.push_str(name);
             self.buf.push_str("=\"");
-            escape_attr(&mut self.buf, v);
+            self.buf.push_str(value);
             self.buf.push('"');
+        }
+        self.buf.push_str(">\n");
+        self.depth += 1;
+    }
+
+    /// Opens an element with attributes, indented by one space per level.
+    pub(crate) fn open_element(&mut self, tag: &str, attrs: &[(&str, &str)]) {
+        if self.failed() {
+            return;
+        }
+        self.write_indent();
+        self.buf.push('<');
+        self.buf.push_str(tag);
+        self.write_attributes(tag, attrs);
+        if self.failed() {
+            return;
         }
         self.buf.push_str(">\n");
         self.depth += 1;
@@ -43,6 +120,9 @@ impl XmlWriter {
 
     /// Closes a previously opened element.
     pub(crate) fn close_element(&mut self, tag: &str) {
+        if self.failed() {
+            return;
+        }
         self.depth = self.depth.saturating_sub(1);
         self.write_indent();
         self.buf.push_str("</");
@@ -52,31 +132,37 @@ impl XmlWriter {
 
     /// Writes a self-closing empty element (`<tag .../>`, matching Sabre `value => null`).
     pub(crate) fn empty_element(&mut self, tag: &str, attrs: &[(&str, &str)]) {
+        if self.failed() {
+            return;
+        }
         self.write_indent();
         self.buf.push('<');
         self.buf.push_str(tag);
-        for (k, v) in attrs {
-            self.buf.push(' ');
-            self.buf.push_str(k);
-            self.buf.push_str("=\"");
-            escape_attr(&mut self.buf, v);
-            self.buf.push('"');
+        self.write_attributes(tag, attrs);
+        if self.failed() {
+            return;
         }
         self.buf.push_str("/>\n");
     }
 
-    /// Writes a leaf text element (`<tag ...>escaped</tag>`, matching Sabre `value => "..."`,
-    /// including `<tag></tag>` when `value == ""`).
+    /// Writes a leaf text element (`<tag ...>escaped</tag>`, including `<tag></tag>` for an empty value).
     pub(crate) fn text_element(&mut self, tag: &str, attrs: &[(&str, &str)], value: &str) {
+        if self.failed() {
+            return;
+        }
         self.write_indent();
         self.buf.push('<');
         self.buf.push_str(tag);
-        for (k, v) in attrs {
-            self.buf.push(' ');
-            self.buf.push_str(k);
-            self.buf.push_str("=\"");
-            escape_attr(&mut self.buf, v);
-            self.buf.push('"');
+        self.write_attributes(tag, attrs);
+        if let Some(code) = first_forbidden_char(value) {
+            self.fail(UblError::InvalidXmlCharacter {
+                element: tag.to_owned(),
+                code,
+            });
+            return;
+        }
+        if self.failed() {
+            return;
         }
         self.buf.push('>');
         escape_text(&mut self.buf, value);
@@ -94,8 +180,8 @@ impl XmlWriter {
     }
 }
 
-/// Escapes XML text content to match libxml2 `XMLWriter::text`:
-/// `&`, `<`, `>`, `"`, and `\r` are escaped; `'`, `\n`, and `\t` remain literal.
+/// Escapes XML text content as libxml2 `XMLWriter::text` does: `&`, `<`, `>`, `"`, and `\r` are escaped;
+/// `'`, `\n`, and `\t` stay as they are.
 fn escape_text(out: &mut String, text: &str) {
     for ch in text.chars() {
         match ch {
@@ -109,8 +195,10 @@ fn escape_text(out: &mut String, text: &str) {
     }
 }
 
-/// Escapes XML attribute values to match libxml2 `XMLWriter::writeAttribute`:
-/// `&`, `<`, `>`, `"`, `\r`, `\n`, and `\t` are escaped; `'` remains literal.
+/// Escapes attribute values: `&`, `<`, `>`, `"`, a carriage return, a line feed and a tab are escaped,
+/// and every other character is written as it is. The three whitespace characters must be escaped, or
+/// a parser turns each of them into a space. PHP (libxml2) writes each character above U+007F as a
+/// character reference (`&#xE9;` for `é`); both forms are the same attribute value.
 fn escape_attr(out: &mut String, text: &str) {
     for ch in text.chars() {
         match ch {
@@ -124,4 +212,48 @@ fn escape_attr(out: &mut String, text: &str) {
             _ => out.push(ch),
         }
     }
+}
+
+/// The first character of `value` that XML 1.0 does not allow: a control character other than tab,
+/// line feed, and carriage return, or U+FFFE or U+FFFF. PHP writes such characters unescaped, so its
+/// output cannot be parsed.
+fn first_forbidden_char(value: &str) -> Option<u32> {
+    value
+        .chars()
+        .find(|ch| {
+            let code = u32::from(*ch);
+            (code < 0x20 && !matches!(code, 0x09 | 0x0A | 0x0D)) || code == 0xFFFE || code == 0xFFFF
+        })
+        .map(u32::from)
+}
+
+/// Whether `name` is an XML name without a prefix, and not `xmlns`. PHP throws a `ValueError` for names
+/// such as `sch eme`, `a<b`, or `1a`; it accepts a prefix or non-ASCII letters, which this refuses.
+fn is_attribute_name(name: &str) -> bool {
+    if name == "xmlns" {
+        return false;
+    }
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else {
+        return false;
+    };
+    if !is_name_start_char(first) {
+        return false;
+    }
+    chars.all(is_name_char)
+}
+
+/// Whether `ch` may start an XML name (the `NameStartChar` production).
+pub(crate) fn is_name_start_char(ch: char) -> bool {
+    matches!(u32::from(ch),
+        0x41..=0x5A | 0x5F | 0x61..=0x7A | 0xC0..=0xD6 | 0xD8..=0xF6 | 0xF8..=0x2FF
+        | 0x370..=0x37D | 0x37F..=0x1FFF | 0x200C..=0x200D | 0x2070..=0x218F
+        | 0x2C00..=0x2FEF | 0x3001..=0xD7FF | 0xF900..=0xFDCF | 0xFDF0..=0xFFFD
+        | 0x10000..=0xEFFFF)
+}
+
+/// Whether `ch` may follow the first character of an XML name (the `NameChar` production).
+pub(crate) fn is_name_char(ch: char) -> bool {
+    is_name_start_char(ch)
+        || matches!(u32::from(ch), 0x2D | 0x2E | 0x30..=0x39 | 0xB7 | 0x300..=0x36F | 0x203F..=0x2040)
 }
