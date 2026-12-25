@@ -149,19 +149,26 @@ fn enforces_max_attributes_per_element_limit() {
 
 #[test]
 fn enforces_max_text_bytes_limit() {
-    let reader = Reader::with_limits(ReaderLimits::new().with_max_text_bytes(32));
-    let big = "A".repeat(100);
-    let xml = format!(
-        "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\" xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\"><cbc:Note>{big}</cbc:Note></Invoice>"
-    );
-    let err = reader.parse(&xml).expect_err("oversized text must fail");
+    const DEFAULT: &str = "xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"";
+    const CBC: &str = "xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\"";
+    // The declarations of the root count as text: the name and the value of each, without the quotes.
+    let declared = DEFAULT.len() + CBC.len() - 4;
+    let limit = declared + 32;
+    let reader = Reader::with_limits(ReaderLimits::new().with_max_text_bytes(limit));
+    let document = |note: &str| format!("<Invoice {DEFAULT} {CBC}><cbc:Note>{note}</cbc:Note></Invoice>");
+    reader
+        .parse(&document(&"A".repeat(30)))
+        .expect("the declarations and a short note are within the limit");
+    let err = reader
+        .parse(&document(&"A".repeat(100)))
+        .expect_err("oversized text must fail");
     assert!(
         matches!(
             err,
             UblError::LimitExceeded {
                 kind: LimitKind::MaxTextBytes,
-                limit: 32
-            }
+                limit: found
+            } if found == limit
         ),
         "got {err:?}"
     );
