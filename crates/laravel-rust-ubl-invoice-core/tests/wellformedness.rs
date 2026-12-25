@@ -81,14 +81,156 @@ fn a_reference_in_a_namespace_declaration_gives_the_same_namespace() {
         Schema::INVOICE_NS
     );
     assert_eq!(first_amount(&cbc_by_reference).as_deref(), Some("3"));
-    // A value is read as every attribute value is: a whitespace character written in it is a space,
-    // and one that comes from a reference is the character. Neither gives the namespace.
+    // A value is read as every attribute value is, and a namespace name with whitespace in it is
+    // not a URI: PHP's parser refuses each of these, and the reader refuses them, so that the
+    // lines are never looked for in a namespace nothing is in.
     for value in [
         "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\n",
         "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2&#10;",
         "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2&#32;",
+        "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents&#45;2 ",
+        "&#32;urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
     ] {
-        assert_eq!(first_amount(&cac_is(value)), None, "{value:?}");
+        let error = refused(&cac_is(value));
+        assert!(
+            error.starts_with(
+                "XML parse error: the document declares a namespace name that is not a URI (byte "
+            ),
+            "{value:?}: got {error}"
+        );
+    }
+}
+
+#[test]
+fn a_namespace_name_is_a_uri() {
+    // The characters PHP's parser, libxml, takes in a namespace name, each measured: a character
+    // outside `!` to `~`, and `"` `%` (but an escape of two hexadecimal digits) `<` `>` `^` `` ` ``
+    // `{` `|` `}` `\` are refused there. The reader refuses them on the value as it is read, so a
+    // reference writes the character. Declared by a prefix or as the default namespace, used or not.
+    let not_a_uri = "XML parse error: the document declares a namespace name that is not a URI (byte ";
+    let forbidden = "XML parse error: the document holds a character that XML 1.0 does not allow (byte ";
+    let (prefix_only, both, default) = (
+        " xmlns:p=\"{value}\"/>",
+        " xmlns:p=\"{value}\"><p:a/></Invoice>",
+        "<Invoice xmlns=\"{value}\"/>",
+    );
+    for (value, reason) in [
+        (" urn:x", not_a_uri),
+        ("urn:x ", not_a_uri),
+        ("urn:x y", not_a_uri),
+        ("urn:x\ty", not_a_uri),
+        ("urn:x\ny", not_a_uri),
+        ("urn:x\ry", not_a_uri),
+        ("urn:x&#9;y", not_a_uri),
+        ("urn:x&#10;y", not_a_uri),
+        ("urn:x&#13;y", not_a_uri),
+        ("urn:x&#32;y", not_a_uri),
+        ("urn:x\u{7f}y", not_a_uri),
+        ("urn:x\u{e9}y", not_a_uri),
+        ("urn:x\u{20ac}y", not_a_uri),
+        ("urn:x\u{1f600}y", not_a_uri),
+        ("urn:x\u{a0}y", not_a_uri),
+        ("urn:x&quot;y", not_a_uri),
+        ("urn:x&lt;y", not_a_uri),
+        ("urn:x>y", not_a_uri),
+        ("urn:x^y", not_a_uri),
+        ("urn:x`y", not_a_uri),
+        ("urn:x{y", not_a_uri),
+        ("urn:x|y", not_a_uri),
+        ("urn:x}y", not_a_uri),
+        ("urn:x\\y", not_a_uri),
+        ("urn:x%y", not_a_uri),
+        ("urn:x%4y", not_a_uri),
+        ("urn:x%4gy", not_a_uri),
+        ("urn:x%", not_a_uri),
+        // A character XML 1.0 does not allow is refused before the name is looked at.
+        ("urn:x\u{b}y", forbidden),
+        ("urn:x\u{1f}y", forbidden),
+    ] {
+        for xml in [
+            format!("{ROOT}{prefix_only}").replace("{value}", value),
+            format!("{ROOT}{both}").replace("{value}", value),
+            default.replace("{value}", value),
+        ] {
+            let error = refused(&xml);
+            assert!(error.starts_with(reason), "{value:?}: {xml:.120}: got {error}");
+        }
+    }
+    // Every other character of `!` to `~` is read, an escape too. `[` and `]` are read here where
+    // libxml refuses them outside the host of a URL, as in `urn:x[y`: that is the difference left in
+    // a namespace name, and libxml reads `http://[::1]/y` too.
+    // The default namespace is declared on an element inside the document: on the root it would
+    // make the document one of another kind.
+    for value in [
+        "urn:x",
+        "urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2",
+        "http://example/x?q=1#f",
+        "/",
+        "urn:x!#$'()*+,-.:;=@_~y",
+        "urn:x%41y",
+        "urn:x%2fy",
+        "urn:x[y",
+        "urn:x]y",
+        "http://[::1]/y",
+    ] {
+        for xml in [
+            format!("{ROOT}{prefix_only}").replace("{value}", value),
+            format!("{ROOT}{both}").replace("{value}", value),
+            invoice_with("<a xmlns=\"{value}\"/>").replace("{value}", value),
+        ] {
+            parse(&xml).unwrap_or_else(|error| panic!("{value:?}: {xml:.160}: {error}"));
+        }
+    }
+    // `xmlns=""` takes the default namespace away: the default namespace may have no name.
+    let xml = invoice_with("<InvoiceLine xmlns=\"\"/><cbc:Note/>");
+    let UblDocument::Invoice(invoice) = parse(&xml).expect("the default namespace taken away") else {
+        panic!("not an invoice");
+    };
+    assert_eq!(invoice.invoice_lines().map(<[_]>::len), Some(0));
+}
+
+/// A binding is checked on the value as it is read. The parser under the reader used to check the
+/// prefix `xml` on the value as it was written, so a slash written as a reference was refused.
+#[test]
+fn the_prefix_xml_is_bound_to_its_namespace_however_it_is_written() {
+    for value in [
+        "http://www.w3.org/XML/1998/namespace",
+        "http://www.w3.org/XML/1998&#47;namespace",
+        "http://www.w3.org/XML/1998&#x2f;namespace",
+        "http&#58;//www.w3.org/XML/1998/namespace",
+    ] {
+        let xml = format!("{ROOT} xmlns:xml=\"{value}\" xml:lang=\"nl\"/>");
+        parse(&xml).unwrap_or_else(|error| panic!("{value}: {error}"));
+    }
+}
+
+#[test]
+fn two_attributes_may_not_have_one_name_in_one_namespace() {
+    // Whatever prefixes write them: the namespace recommendation forbids it, and PHP's parser
+    // refuses the document.
+    let twice = "XML parse error: the document has two attributes with one name in one namespace, which XML forbids (byte ";
+    for attributes in [
+        "xmlns:p=\"u:x\" xmlns:q=\"u:x\" p:a=\"1\" q:a=\"2\"",
+        "xmlns:p=\"u:x\" xmlns:q=\"u:x\" p:a=\"1\" q:a=\"2\" q:b=\"3\"",
+        "p:a=\"1\" q:a=\"2\" xmlns:p=\"u:x\" xmlns:q=\"u:x\"",
+        "p:a=\"1\" q:a=\"2\" r:b=\"3\" s:b=\"4\" xmlns:p=\"u:x\" xmlns:q=\"u:x\" xmlns:r=\"u:y\" xmlns:s=\"u:y\"",
+    ] {
+        let error = refused(&format!("{ROOT} {attributes}/>"));
+        assert!(error.starts_with(twice), "{attributes}: got {error}");
+    }
+    let error = refused(&invoice_with(
+        "<cbc:ID xmlns:p=\"u:x\" xmlns:q=\"u:x\" p:a=\"1\" q:a=\"2\">INV-1</cbc:ID>",
+    ));
+    assert!(error.starts_with(twice), "got {error}");
+    // Another name in one namespace, one name in two namespaces, and a name without a prefix,
+    // which is in no namespace.
+    for attributes in [
+        "xmlns:p=\"u:x\" xmlns:q=\"u:x\" p:a=\"1\" q:b=\"2\"",
+        "xmlns:p=\"u:x\" xmlns:q=\"u:y\" p:a=\"1\" q:a=\"2\"",
+        "xmlns:p=\"u:x\" p:a=\"1\" a=\"2\"",
+        "xmlns:p=\"u:x\" p:a=\"1\" p:b=\"2\"",
+    ] {
+        parse(&format!("{ROOT} {attributes}/>")).unwrap_or_else(|error| panic!("{attributes}: {error}"));
     }
 }
 
@@ -182,13 +324,21 @@ fn markup_does_not_start_in_an_attribute_value() {
         error.starts_with("XML parse error: an attribute value with a < in it (byte "),
         "got {error}"
     );
-    // `&lt;` is a character, and allowed: in an attribute value, in a namespace name too.
+    // `&lt;` is a character, and allowed in the value of an attribute. A namespace name may not
+    // hold it: it is not a URI then, as PHP's parser reads it (`a_namespace_name_is_a_uri`).
     parse(&invoice_with("<cbc:ID a=\"&lt;\">INV-1</cbc:ID>")).expect("a reference to < is a character");
-    parse(&format!(
+    let error = refused(&format!(
         "{ROOT} xmlns:p=\"urn:x&lt;y\" xmlns:cbc=\"{CBC}\"><p:a/></Invoice>"
-    ))
-    .expect("a namespace name may hold the character");
-    assert_eq!(first_amount(&cac_is(&format!("{CAC}&lt;"))), None);
+    ));
+    assert!(
+        error.starts_with("XML parse error: the document declares a namespace name that is not a URI (byte "),
+        "got {error}"
+    );
+    let error = refused(&cac_is(&format!("{CAC}&lt;")));
+    assert!(
+        error.starts_with("XML parse error: the document declares a namespace name that is not a URI (byte "),
+        "got {error}"
+    );
 }
 
 #[test]
@@ -470,6 +620,11 @@ fn the_declaration_has_one_shape() {
         ),
         ("<?xml?>".to_owned(), malformed),
         ("<?xml version=\"1.0\"encoding=\"utf-8\"?>".to_owned(), malformed),
+        // XML 1.0 requires the whitespace between the parts; libxml reads this one.
+        (
+            "<?xml version=\"1.0\" encoding=\"utf-8\"standalone=\"yes\"?>".to_owned(),
+            malformed,
+        ),
         ("<?xml version=\"1.0\" foo=\"1\"?>".to_owned(), malformed),
         (
             "<?xml version=\"1.0\" standalone=\"yes\" encoding=\"utf-8\"?>".to_owned(),

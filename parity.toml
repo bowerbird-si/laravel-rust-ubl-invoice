@@ -38,7 +38,7 @@ outputs = ["conformance/fixtures"]
 # The cases of the PHP package. `decimal.json` (77 cases) is a design vector the Rust and the Go port
 # share, named under `design` in the manifest, and is not counted; see conformance/README.md.
 [fixtures]
-count = 179
+count = 183
 source = "self"
 
 [parity]
@@ -362,7 +362,7 @@ id = "reader.well_formedness"
 upstream = "libxml 2.9.14 through Sabre\\Xml\\Service: what is well-formed XML, and what else libxml refuses"
 status = "diverged"
 core = true
-reason = "The reader refuses what libxml refuses: a prefix declared to no namespace (xmlns:p=\"\"), a processing instruction whose target is xml in another case, the prefix xmlns in a name, a declaration that binds a reserved prefix, no whitespace between attributes and none after the target of an instruction, a < in an attribute value, a reference or a CDATA section after the root, two hyphens in a comment, a character XML 1.0 does not allow anywhere, and an XML declaration of another shape than that of XML 1.0. A namespace name written with a character reference is the name it writes, and a declaration of an element is in scope over its whole start tag. The port reads three things that libxml refuses: a namespace name that is not a URI, xml:space with another value than default or preserve, and a processing instruction whose target begins with xml in another way than xml-stylesheet and xml-model. Names are those of the Fifth Edition, which libxml reads too."
+reason = "The reader refuses what libxml, PHP's parser, refuses: a prefix declared to no namespace (xmlns:p=\"\"), a namespace name that is not a URI (a character outside ! to ~ in it, or one of \" % < > ^ ` { | } \\, a % that is not an escape), a processing instruction whose target is xml in another case, the prefix xmlns in a name, a declaration that binds a reserved prefix, two attributes with one name in one namespace, no whitespace between attributes and none after the target of an instruction, a < in an attribute value, a reference or a CDATA section after the root, two hyphens in a comment, a character XML 1.0 does not allow anywhere, and an XML declaration of another shape than that of XML 1.0. A namespace name and a binding are read on the value as it is read, so a character reference writes its character, and a declaration of an element is in scope over its whole start tag. What libxml refuses and the port reads: xml:space with another value than default or preserve, a processing instruction whose target begins with xml in another way than xml-stylesheet and xml-model, and a namespace name with [ or ] outside the host of a URL or with another shape that is not a URI, as :::. What the port refuses and libxml reads: an XML declaration without whitespace between its parts. Names are those of the Fifth Edition, which libxml reads too."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_reference_in_a_namespace_declaration_gives_the_same_namespace",
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_namespace_declaration_is_refused_like_every_attribute_value",
@@ -372,6 +372,9 @@ tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::forbidden_characters_are_refused_in_comments_instructions_and_the_declaration",
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::the_prefix_xmlns_is_reserved_and_an_instruction_target_is_a_name",
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_declaration_of_an_element_is_in_scope_over_its_whole_start_tag",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::a_namespace_name_is_a_uri",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::the_prefix_xml_is_bound_to_its_namespace_however_it_is_written",
+  "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::two_attributes_may_not_have_one_name_in_one_namespace",
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::names_follow_the_fifth_edition",
   "crates/laravel-rust-ubl-invoice-core/tests/wellformedness.rs::the_declaration_has_one_shape",
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
@@ -387,6 +390,10 @@ tests = [
   "conformance/cases/read.json#read-declaration-after-attribute",
   "conformance/cases/read.json#read-stylesheet-instruction",
   "conformance/cases/read.json#read-namespace-name-with-a-space",
+  "conformance/cases/read.json#read-namespace-name-with-a-newline",
+  "conformance/cases/read.json#read-attributes-one-expanded-name",
+  "conformance/cases/read.json#read-xml-prefix-by-reference",
+  "conformance/cases/read.json#read-declaration-without-space",
   "conformance/cases/read.json#read-xml-space-value",
   "conformance/cases/read.json#read-instruction-target-xmlversion",
 ]

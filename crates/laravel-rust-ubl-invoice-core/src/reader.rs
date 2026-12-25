@@ -5,8 +5,7 @@
 use std::sync::Arc;
 
 use quick_xml::events::{BytesPI, BytesStart, Event};
-use quick_xml::name::NamespaceError;
-use quick_xml::{NsReader, XmlVersion};
+use quick_xml::{Reader as Tokenizer, XmlVersion};
 
 use crate::decimal::is_xml_space;
 use crate::model::{
@@ -308,7 +307,9 @@ const MISSING_CHARGE_INDICATOR: &str =
     "cac:AllowanceCharge has no cbc:ChargeIndicator, which the UBL 2.1 schema requires";
 
 fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblError> {
-    let mut reader = NsReader::from_str(xml);
+    // The parser under the reader only tokenizes: the reader keeps the namespace bindings itself,
+    // of the values as it reads them, and counts the declarations.
+    let mut reader = Tokenizer::from_str(xml);
     let config = reader.config_mut();
     config.check_end_names = true;
     config.check_comments = true;
@@ -503,6 +504,9 @@ const LT_IN_ATTRIBUTE: &str = "an attribute value with a < in it";
 const RESERVED_PREFIX_IN_USE: &str = "the document uses the namespace prefix xmlns, which is reserved";
 const EMPTY_NAMESPACE: &str =
     "the document declares a namespace prefix with an empty namespace name, which XML forbids";
+const NOT_A_NAMESPACE_NAME: &str = "the document declares a namespace name that is not a URI";
+const ATTRIBUTE_TWICE: &str =
+    "the document has two attributes with one name in one namespace, which XML forbids";
 
 const XML_NAMESPACE: &str = "http://www.w3.org/XML/1998/namespace";
 const XMLNS_NAMESPACE: &str = "http://www.w3.org/2000/xmlns/";
@@ -713,6 +717,11 @@ fn declare(bindings: &mut Vec<Binding>, prefix: &str, uri: &str, offset: u64) ->
     if !prefix.is_empty() && uri.is_empty() {
         return Err(xml_error_at(EMPTY_NAMESPACE, offset));
     }
+    // A namespace name is a URI, as PHP's parser reads it too: a name with a space in it, which a
+    // broken document has, would put every element of that namespace in another one.
+    if !is_namespace_name(uri) {
+        return Err(xml_error_at(NOT_A_NAMESPACE_NAME, offset));
+    }
     bindings.push(Binding {
         prefix: Arc::from(prefix),
         namespace: NamespaceUri::of(uri),
@@ -727,6 +736,25 @@ struct StartTag {
     attributes: Vec<(String, String)>,
     /// How many declarations the tag made, which are bound now.
     declared: usize,
+}
+
+/// Whether a namespace name is a URI, by the characters PHP's parser takes in one, libxml: every
+/// character is one of `!` to `~`, none is `"` `<` `>` `^` `` ` `` `{` `|` `}` `\`, and a `%`
+/// begins an escape of two hexadecimal digits. `[` and `]` are read here: libxml reads them in the
+/// host of a URL and refuses them elsewhere.
+fn is_namespace_name(name: &str) -> bool {
+    let bytes = name.as_bytes();
+    bytes.iter().enumerate().all(|(at, &byte)| match byte {
+        b'%' => {
+            let escape = bytes.get(at + 1..at + 3).unwrap_or_default();
+            escape.len() == 2 && escape.iter().all(u8::is_ascii_hexdigit)
+        }
+        b'!'..=b'~' => !matches!(
+            byte,
+            b'"' | b'<' | b'>' | b'^' | b'`' | b'{' | b'|' | b'}' | b'\\'
+        ),
+        _ => false,
+    })
 }
 
 /// Reads a tag as XML writes it: every value is read as an attribute value, a declaration binds a
@@ -751,7 +779,7 @@ fn read_tag(
     }
 
     let mut attributes = Vec::new();
-    let mut undeclared: Vec<String> = Vec::new();
+    let mut prefixed: Vec<(String, String)> = Vec::new();
     let mut declared = 0usize;
     let mut count = 0usize;
     for attribute in e.attributes() {
@@ -799,14 +827,10 @@ fn read_tag(
                 declared += 1;
             }
             // An attribute with a prefix is in a namespace. PHP keeps those under a Clark-notation
-            // name that no model reads, so they are dropped here. A prefix that is not declared
-            // when the attribute is read may be declared later in the tag, so it is kept for then;
-            // that is the one case in which this is not an error, and a document of UBL has no
-            // attribute with a prefix but `xml:`.
+            // name that no model reads, so they are dropped here; the prefix is resolved when the
+            // whole tag is read.
             _ if !key_prefix.is_empty() => {
-                if lookup(bindings, key_prefix).is_none() {
-                    undeclared.push(key_prefix.to_owned());
-                }
+                prefixed.push((key_prefix.to_owned(), key_local.to_owned()));
             }
             _ => attributes.push((key_local.to_owned(), value.into_owned())),
         }
@@ -814,10 +838,20 @@ fn read_tag(
 
     // The declarations of an element are in scope over its whole start tag: a declaration may come
     // after an attribute that uses its prefix, as libxml and the namespace recommendation read it.
-    for prefix in &undeclared {
-        if lookup(bindings, prefix).is_none() {
+    // Two attributes may not have one name in one namespace, whatever prefixes write them: PHP's
+    // parser refuses that, as the namespace recommendation does.
+    let mut expanded: Vec<(&NamespaceUri, &str)> = Vec::new();
+    for (prefix, local) in &prefixed {
+        let Some(namespace) = lookup(bindings, prefix) else {
             return Err(xml_error_at(UNDECLARED_PREFIX, offset));
+        };
+        if expanded
+            .iter()
+            .any(|(seen, name)| *seen == namespace && *name == local.as_str())
+        {
+            return Err(xml_error_at(ATTRIBUTE_TWICE, offset));
         }
+        expanded.push((namespace, local.as_str()));
     }
 
     // The declarations of the element are in scope for its own name and its attributes.
@@ -943,7 +977,7 @@ fn is_ncname(name: &str) -> bool {
 }
 /// Turns a parser error into a message with the reason and the byte offset, without what the document
 /// holds there (the parser's own text quotes names and entities).
-fn xml_error(reader: &NsReader<&[u8]>, error: impl Into<quick_xml::Error>) -> UblError {
+fn xml_error(reader: &Tokenizer<&[u8]>, error: impl Into<quick_xml::Error>) -> UblError {
     let error = error.into();
     match error_reason(&error) {
         Ok(reason) => xml_error_at(reason, error_offset(reader)),
@@ -962,21 +996,13 @@ fn error_reason(error: &quick_xml::Error) -> Result<&'static str, UblError> {
         Error::InvalidAttr(_) => "malformed attribute",
         Error::Encoding(_) => "the input is not UTF-8 text",
         Error::Escape(_) => "malformed entity or character reference",
-        Error::Namespace(NamespaceError::UnknownPrefix(_)) => UNDECLARED_PREFIX,
-        // The parser has a limit of its own on the declarations of one element: it is this cap.
-        Error::Namespace(NamespaceError::TooManyDeclarations(_)) => {
-            return Err(UblError::LimitExceeded {
-                kind: LimitKind::MaxNamespaceDeclarations,
-                limit: MAX_NAMESPACE_DECLARATIONS,
-            });
-        }
-        Error::Namespace(_) => RESERVED_PREFIX,
+        Error::Namespace(_) => UNDECLARED_PREFIX,
     })
 }
 
 /// The byte offset of an error: where the parser failed when it says so, and otherwise the end of
 /// the last event it read, which is the tag that was being checked.
-fn error_offset(reader: &NsReader<&[u8]>) -> u64 {
+fn error_offset(reader: &Tokenizer<&[u8]>) -> u64 {
     let failed_at = reader.error_position();
     if failed_at == 0 {
         reader.buffer_position()
@@ -986,7 +1012,7 @@ fn error_offset(reader: &NsReader<&[u8]>) -> u64 {
 }
 
 /// A parse error with its byte offset.
-fn parse_error(reader: &NsReader<&[u8]>, reason: &str) -> UblError {
+fn parse_error(reader: &Tokenizer<&[u8]>, reason: &str) -> UblError {
     xml_error_at(reason, error_offset(reader))
 }
 

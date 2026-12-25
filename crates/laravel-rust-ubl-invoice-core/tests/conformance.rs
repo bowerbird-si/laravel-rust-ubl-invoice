@@ -490,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 76);
+    assert_eq!(cases.len(), 80);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -505,6 +505,11 @@ fn read_xml_matches_php_fixtures() {
         (
             "read-depth-seventy",
             "safety limit exceeded: maximum XML element nesting depth (limit 64)",
+        ),
+        // No whitespace between the parts of the declaration: XML 1.0 requires it, libxml does not.
+        (
+            "read-declaration-without-space",
+            "XML parse error: malformed XML declaration (byte 54)",
         ),
         (
             "read-copy-indicator-yes",
@@ -578,6 +583,9 @@ fn read_xml_matches_php_fixtures() {
         "read-reference-after-the-root",
         "read-forbidden-character-in-comment",
         "read-double-hyphen-in-comment",
+        "read-namespace-name-with-a-space",
+        "read-namespace-name-with-a-newline",
+        "read-attributes-one-expanded-name",
     ];
 
     for case in cases {
@@ -713,13 +721,10 @@ fn read_xml_matches_php_fixtures() {
                     "case {id}"
                 );
             }
-            // libxml refuses these and the port reads them: a namespace name that is not a URI,
-            // `xml:space` with another value than default or preserve, and a processing
-            // instruction whose target begins with xml in another way than xml-stylesheet and
-            // xml-model (Migrating from PHP, "Reading").
-            "read-namespace-name-with-a-space"
-            | "read-xml-space-value"
-            | "read-instruction-target-xmlversion" => {
+            // libxml refuses these and the port reads them: `xml:space` with another value than
+            // default or preserve, and a processing instruction whose target begins with xml in
+            // another way than xml-stylesheet and xml-model (Migrating from PHP, "Reading").
+            "read-xml-space-value" | "read-instruction-target-xmlversion" => {
                 let UblDocument::Invoice(invoice) = parsed else {
                     panic!("case {id}: expected Invoice");
                 };
