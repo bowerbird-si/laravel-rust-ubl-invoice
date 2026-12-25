@@ -8,20 +8,21 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ### Security
 
-- The reader held a copy of the namespace name of every element in one. Measured in a release build: a document with one 1 MB `xmlns:p` value and 2,000 elements in that namespace took 1.9 GB of resident memory, and one with a 9 MB value and 100,000 elements was killed under a 3 GB cap. The same documents now take 5.4 MB and 52 MB. The name and the value of a namespace declaration count towards `max_text_bytes`, as every attribute does.
+- Every element held its own copy of its namespace name, so a small document could use a lot of memory: 1 MB with 2,000 elements took 1.9 GB. Elements now share one copy (5.4 MB for the same document). The name and the value of a namespace declaration count towards `max_text_bytes`. Upgrade if you read documents from others.
 
 ### Fixed
 
-- An invoice whose namespace was written with a character reference, as `xmlns:cac="…CommonAggregateComponents&#45;2"`, was read without its lines: the reader compared the value as it was written. The value is now read as every attribute value is. PHP reads the lines.
+- An invoice whose `cac` namespace had a character reference in it (`xmlns:cac="…CommonAggregateComponents&#45;2"`), or a space or a line break at its end, was read without its lines and without an error: the reader compared the value as it was written, or looked for the lines in a namespace that nothing is in. The value is read as every attribute value is, and a namespace name that is not a URI is refused, as PHP's parser refuses it.
 - A prefix declared to no namespace (`xmlns:p=""`) was read. It is refused, as PHP's parser refuses it.
 - A processing instruction whose target is `xml` in another case, as `<?xmL version="1.0"?>`, was read.
 - An element with the prefix `xmlns` (`<xmlns:a/>`) was read.
-- A `<` in an attribute value and two attributes without whitespace between them were read. So were a `<`, a character reference of another form (`&#+65;`) and a character XML 1.0 does not allow in the value of a namespace declaration.
+- A `<` in an attribute value, two attributes without whitespace between them, and two attributes with one name in one namespace (`p:a` and `q:a` under two prefixes bound to one namespace) were read.
+- In the value of a namespace declaration, a `<`, a character reference of another form (`&#+65;`) and a character XML 1.0 does not allow were read.
 - A character XML 1.0 does not allow in a comment or in an instruction was read.
 - An XML declaration of another shape than that of XML 1.0 was read.
-- A namespace declaration that comes after an attribute with its prefix, in the same start tag, was refused as undeclared.
+- The prefix `xml` bound to its own namespace with a slash written as a reference (`&#47;`) was refused. It is read, as PHP's parser reads it.
 
-Of 482 hand-written documents that were run through PHP's parser, 0.1.0 read 61 that it refuses; each is refused now, and the others are listed under "Differences from PHP" in the README.
+Of 482 hand-written documents run through PHP's parser, 0.1.0 read 78 that it refuses. 74 of them are refused now; the other 4 are among the differences from PHP's parser listed in the README.
 
 ## [0.1.0] - 2026-12-25
 
