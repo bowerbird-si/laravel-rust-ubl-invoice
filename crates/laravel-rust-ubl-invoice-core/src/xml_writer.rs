@@ -48,8 +48,23 @@ impl XmlWriter {
         }
     }
 
-    /// Writes ` name="value"` for every attribute, after checking each name and value.
+    /// Writes ` name="value"` for every attribute, after checking each name and value. An attribute
+    /// the schema does not declare on the element is refused; PHP writes it.
     fn write_attributes(&mut self, tag: &str, attrs: &[(&str, &str)]) {
+        if attrs.is_empty() || self.failed() {
+            return;
+        }
+        let declared = DECLARED_ATTRIBUTES
+            .iter()
+            .find(|(element, _)| *element == tag)
+            .map_or(&[][..], |(_, declared)| *declared);
+        if let Some((attribute, _)) = attrs.iter().find(|(name, _)| !declared.contains(name)) {
+            self.fail(UblError::UndeclaredAttribute {
+                element: tag.to_owned(),
+                attribute: (*attribute).to_owned(),
+            });
+            return;
+        }
         if attrs.len() > 1 {
             let mut names: Vec<&str> = attrs.iter().map(|(name, _)| *name).collect();
             names.sort_unstable();
@@ -226,6 +241,170 @@ fn first_forbidden_char(value: &str) -> Option<u32> {
         })
         .map(u32::from)
 }
+
+/// The attributes the UBL 2.1 schema declares on each element the port writes with attributes. An
+/// element that is not here has none: `cbc:ID` is an identifier, `cbc:PaymentMeansCode` a code, and
+/// the amounts carry their currency.
+const DECLARED_ATTRIBUTES: &[(&str, &[&str])] = &[
+    (
+        "cbc:EmbeddedDocumentBinaryObject",
+        &[
+            "characterSetCode",
+            "encodingCode",
+            "filename",
+            "format",
+            "mimeCode",
+            "uri",
+        ],
+    ),
+    (
+        "cbc:EndpointID",
+        &[
+            "schemeAgencyID",
+            "schemeAgencyName",
+            "schemeDataURI",
+            "schemeID",
+            "schemeName",
+            "schemeURI",
+            "schemeVersionID",
+        ],
+    ),
+    (
+        "cbc:ID",
+        &[
+            "schemeAgencyID",
+            "schemeAgencyName",
+            "schemeDataURI",
+            "schemeID",
+            "schemeName",
+            "schemeURI",
+            "schemeVersionID",
+        ],
+    ),
+    (
+        "cbc:IdentificationCode",
+        &[
+            "languageID",
+            "listAgencyID",
+            "listAgencyName",
+            "listID",
+            "listName",
+            "listSchemeURI",
+            "listURI",
+            "listVersionID",
+            "name",
+        ],
+    ),
+    (
+        "cbc:CompanyID",
+        &[
+            "schemeAgencyID",
+            "schemeAgencyName",
+            "schemeDataURI",
+            "schemeID",
+            "schemeName",
+            "schemeURI",
+            "schemeVersionID",
+        ],
+    ),
+    ("cbc:CompanyLegalForm", &["languageID", "languageLocaleID"]),
+    (
+        "cbc:PaymentMeansCode",
+        &[
+            "languageID",
+            "listAgencyID",
+            "listAgencyName",
+            "listID",
+            "listName",
+            "listSchemeURI",
+            "listURI",
+            "listVersionID",
+            "name",
+        ],
+    ),
+    (
+        "cbc:ItemClassificationCode",
+        &[
+            "languageID",
+            "listAgencyID",
+            "listAgencyName",
+            "listID",
+            "listName",
+            "listSchemeURI",
+            "listURI",
+            "listVersionID",
+            "name",
+        ],
+    ),
+    ("cbc:Amount", &["currencyCodeListVersionID", "currencyID"]),
+    ("cbc:BaseAmount", &["currencyCodeListVersionID", "currencyID"]),
+    ("cbc:TaxAmount", &["currencyCodeListVersionID", "currencyID"]),
+    ("cbc:TaxableAmount", &["currencyCodeListVersionID", "currencyID"]),
+    ("cbc:PrepaidAmount", &["currencyCodeListVersionID", "currencyID"]),
+    ("cbc:PayableAmount", &["currencyCodeListVersionID", "currencyID"]),
+    (
+        "cbc:TaxExclusiveAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    (
+        "cbc:TaxInclusiveAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    (
+        "cbc:AllowanceTotalAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    (
+        "cbc:ChargeTotalAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    (
+        "cbc:PayableRoundingAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    (
+        "cbc:InvoicedQuantity",
+        &[
+            "unitCode",
+            "unitCodeListAgencyID",
+            "unitCodeListAgencyName",
+            "unitCodeListID",
+        ],
+    ),
+    (
+        "cbc:CreditedQuantity",
+        &[
+            "unitCode",
+            "unitCodeListAgencyID",
+            "unitCodeListAgencyName",
+            "unitCodeListID",
+        ],
+    ),
+    (
+        "cbc:DebitedQuantity",
+        &[
+            "unitCode",
+            "unitCodeListAgencyID",
+            "unitCodeListAgencyName",
+            "unitCodeListID",
+        ],
+    ),
+    (
+        "cbc:LineExtensionAmount",
+        &["currencyCodeListVersionID", "currencyID"],
+    ),
+    ("cbc:PriceAmount", &["currencyCodeListVersionID", "currencyID"]),
+    (
+        "cbc:BaseQuantity",
+        &[
+            "unitCode",
+            "unitCodeListAgencyID",
+            "unitCodeListAgencyName",
+            "unitCodeListID",
+        ],
+    ),
+    ("cbc:DurationMeasure", &["unitCode", "unitCodeListVersionID"]),
+];
 
 /// Whether `name` is an XML name without a prefix, and not `xmlns`. PHP throws a `ValueError` for names
 /// such as `sch eme`, `a<b`, or `1a`; it accepts a prefix or non-ASCII letters, which this refuses.

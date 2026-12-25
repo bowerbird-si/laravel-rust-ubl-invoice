@@ -716,6 +716,2049 @@
           ]
         }
       }
+    },
+    {
+      "id": "write-invoice-everything",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "postal_address": {
+                "street_name": "Example Street 1",
+                "city_name": "Exampleville",
+                "postal_zone": "9999",
+                "address_lines": [
+                  {
+                    "line": "Building 4"
+                  }
+                ],
+                "country": {
+                  "identification_code": "BE"
+                }
+              },
+              "party_tax_scheme": {
+                "company_id": "BE0123456789",
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              },
+              "legal_entity": {
+                "registration_name": "Acme Example BV",
+                "company_id": "BE0123456789",
+                "company_id_attributes": {
+                  "schemeID": "0208"
+                }
+              },
+              "contact": {
+                "name": "Accounts Receivable",
+                "electronic_mail": "ar@supplier.example.test"
+              }
+            },
+            "accounting_contact": {
+              "name": "Billing"
+            }
+          },
+          "accounting_customer_party": {
+            "supplier_assigned_account_id": "CUST-ACC-1",
+            "party": {
+              "name": "Beta Example NV",
+              "postal_address": {
+                "city_name": "Customerville",
+                "country": {
+                  "identification_code": "NL"
+                }
+              },
+              "party_tax_scheme": {
+                "company_id": "NL987654321B01",
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              },
+              "legal_entity": {
+                "registration_name": "Beta Example NV"
+              }
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours",
+                "classified_tax_category": {
+                  "id": "S",
+                  "percent": 21,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  },
+                  "id_attributes": {}
+                }
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "allowance_charges": [
+                {
+                  "charge_indicator": false,
+                  "amount": 5,
+                  "tax_category": {
+                    "id": "S",
+                    "percent": 21,
+                    "tax_scheme": {
+                      "id": "VAT"
+                    },
+                    "id_attributes": {}
+                  }
+                }
+              ],
+              "tax_total": {
+                "tax_amount": 21,
+                "tax_sub_totals": [
+                  {
+                    "taxable_amount": 100,
+                    "tax_amount": 21,
+                    "tax_category": {
+                      "id": "S",
+                      "percent": 21,
+                      "tax_scheme": {
+                        "id": "VAT"
+                      },
+                      "id_attributes": {}
+                    }
+                  }
+                ]
+              },
+              "order_line_reference": {
+                "line_id": "1"
+              }
+            }
+          ],
+          "due_date": "2026-02-14",
+          "note": "Two lines",
+          "tax_point_date": "2026-01-31",
+          "buyer_reference": "BUYER-REF-7",
+          "invoice_period": {
+            "start_date": "2026-01-01",
+            "end_date": "2026-01-31"
+          },
+          "order_reference": {
+            "id": "ORDER-1"
+          },
+          "billing_reference": {
+            "invoice_document_reference": {
+              "original_invoice_id": "INV-2026-0000"
+            }
+          },
+          "despatch_document_reference": {
+            "id": "DESPATCH-1"
+          },
+          "receipt_document_reference": {
+            "id": "RECEIPT-1"
+          },
+          "originator_document_reference": {
+            "id": "ORIGIN-1"
+          },
+          "contract_document_reference": {
+            "id": "CONTRACT-1"
+          },
+          "additional_document_references": [
+            {
+              "id": "DOC-1",
+              "document_type_code": "1301"
+            }
+          ],
+          "project_reference": {
+            "id": "PROJECT-1"
+          },
+          "payee_party": {
+            "party_identification_id": "PAYEE-1",
+            "party_name": "Payee Example BV",
+            "party_legal_entity_company_id": "BE0987654321"
+          },
+          "delivery": {
+            "actual_delivery_date": "2026-01-16",
+            "delivery_location": {
+              "city_name": "Deliveryville"
+            },
+            "delivery_party": {
+              "name": "Receiving Dock"
+            }
+          },
+          "payment_means": [
+            {
+              "payment_means_code": "30",
+              "payment_due_date": "2026-02-14",
+              "payee_financial_account": {
+                "id": "BE00000000000000",
+                "name": "Example Account"
+              }
+            },
+            {
+              "payment_means_code": "49",
+              "payment_id": "MANDATE-1",
+              "payment_mandate": {
+                "id": "MANDATE-1",
+                "payee_financial_account": {
+                  "id": "BE11111111111111"
+                }
+              }
+            }
+          ],
+          "payment_terms": {
+            "note": "Pay within 30 days",
+            "amount": 121,
+            "settlement_period": {
+              "start_date": "2026-01-01",
+              "end_date": "2026-01-31"
+            }
+          },
+          "allowance_charges": [
+            {
+              "charge_indicator": false,
+              "allowance_charge_reason": "Discount",
+              "amount": 10,
+              "tax_category": {
+                "id": "S",
+                "percent": 21,
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              }
+            }
+          ],
+          "tax_total": {
+            "tax_amount": 21,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100,
+                "tax_amount": 21,
+                "percent": 21,
+                "tax_category": {
+                  "id": "S",
+                  "percent": 21,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  },
+                  "id_attributes": {}
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "write-invoice-references-in-schema-order",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "contract_document_reference": {
+            "id": "CONTRACT-1"
+          },
+          "despatch_document_reference": {
+            "id": "DESPATCH-1"
+          },
+          "receipt_document_reference": {
+            "id": "RECEIPT-1"
+          },
+          "originator_document_reference": {
+            "id": "ORIGIN-1"
+          },
+          "additional_document_references": [
+            {
+              "id": "DOC-1"
+            }
+          ],
+          "project_reference": {
+            "id": "PROJECT-1"
+          },
+          "allowance_charges": [
+            {
+              "charge_indicator": false,
+              "amount": 10,
+              "tax_category": {
+                "id": "S",
+                "percent": 21,
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              }
+            }
+          ],
+          "delivery": {
+            "actual_delivery_date": "2026-01-16"
+          },
+          "payment_terms": {
+            "note": "Net 30"
+          },
+          "tax_total": {
+            "tax_amount": 21,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100,
+                "tax_amount": 21,
+                "tax_category": {
+                  "id": "S",
+                  "percent": 21,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  },
+                  "id_attributes": {}
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "write-credit-note-tax-point-date-and-type-code",
+      "ability": "generator.credit_note",
+      "op": "write.credit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 381,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "tax_point_date": "2026-01-31",
+          "note": "Credited",
+          "due_date": "2026-02-14",
+          "credit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "credited_quantity": 2
+            }
+          ],
+          "project_reference": {
+            "id": "PROJECT-1"
+          },
+          "allowance_charges": [
+            {
+              "charge_indicator": false,
+              "amount": 10,
+              "tax_category": {
+                "id": "S",
+                "percent": 21,
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              }
+            }
+          ],
+          "tax_total": {
+            "tax_amount": 21,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100,
+                "tax_amount": 21,
+                "tax_category": {
+                  "id": "S",
+                  "percent": 21,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  },
+                  "id_attributes": {}
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "write-debit-note-references-and-buyer-reference",
+      "ability": "generator.debit_note",
+      "op": "write.debit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "buyer_reference": "BUYER-REF-7",
+          "tax_point_date": "2026-01-31",
+          "contract_document_reference": {
+            "id": "CONTRACT-1"
+          },
+          "despatch_document_reference": {
+            "id": "DESPATCH-1"
+          },
+          "receipt_document_reference": {
+            "id": "RECEIPT-1"
+          },
+          "originator_document_reference": {
+            "id": "ORIGIN-1"
+          },
+          "additional_document_references": [
+            {
+              "id": "DOC-1"
+            }
+          ],
+          "project_reference": {
+            "id": "PROJECT-1"
+          },
+          "allowance_charges": [
+            {
+              "charge_indicator": true,
+              "amount": 10,
+              "tax_category": {
+                "id": "S",
+                "percent": 21,
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              }
+            }
+          ],
+          "delivery": {
+            "actual_delivery_date": "2026-01-16"
+          },
+          "payment_terms": {
+            "note": "Net 30"
+          },
+          "debit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "debited_quantity": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-credit-note-line-tax-total-and-allowance",
+      "ability": "generator.credit_note",
+      "op": "write.credit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 381,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "credit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "credited_quantity": 2,
+              "allowance_charges": [
+                {
+                  "charge_indicator": false,
+                  "amount": 5,
+                  "tax_category": {
+                    "id": "S",
+                    "percent": 21,
+                    "tax_scheme": {
+                      "id": "VAT"
+                    },
+                    "id_attributes": {}
+                  }
+                }
+              ],
+              "tax_total": {
+                "tax_amount": 21,
+                "tax_sub_totals": [
+                  {
+                    "taxable_amount": 100,
+                    "tax_amount": 21,
+                    "tax_category": {
+                      "id": "S",
+                      "percent": 21,
+                      "tax_scheme": {
+                        "id": "VAT"
+                      },
+                      "id_attributes": {}
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-debit-note-line-with-order-line-reference",
+      "ability": "generator.debit_note",
+      "op": "write.debit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "debit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "debited_quantity": 2,
+              "order_line_reference": {
+                "line_id": "OL-1"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-debit-note-line-with-period",
+      "ability": "generator.debit_note",
+      "op": "write.debit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "debit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              },
+              "debited_quantity": 2,
+              "invoice_period": {
+                "start_date": "2026-01-01",
+                "end_date": "2026-01-31"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-item-identifications-and-properties",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "description": "Advisory hours on site",
+                "name": "Advisory hours",
+                "buyers_item_identification": "BUYER-ITEM-1",
+                "sellers_item_identification": "SELLER-ITEM-1",
+                "standard_item_identification": "ITEM-CODE-0001",
+                "standard_item_identification_attributes": {
+                  "schemeID": "SYN"
+                },
+                "origin_country": {
+                  "identification_code": "BE",
+                  "name": "Belgium"
+                },
+                "commodity_classification": {
+                  "item_classification_code": "85",
+                  "item_classification_list_id": "SYN",
+                  "item_classification_list_version_id": "1"
+                },
+                "classified_tax_category": {
+                  "id": "S",
+                  "percent": 21,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  },
+                  "id_attributes": {}
+                },
+                "additional_item_properties": [
+                  {
+                    "name": "Width",
+                    "value": "10"
+                  },
+                  {
+                    "name": "Height",
+                    "value": "20"
+                  }
+                ]
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-party-details",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "endpoint_id": "billing@supplier.example.test",
+              "endpoint_id_scheme_id": "EM",
+              "party_identification_id": "BE0123456789",
+              "party_identification_scheme_id": "0208",
+              "party_identification_scheme_name": "Enterprise",
+              "name": "Acme Example BV",
+              "postal_address": {
+                "street_name": "Example Street 1",
+                "additional_street_name": "Building 4",
+                "building_number": "1",
+                "city_name": "Exampleville",
+                "postal_zone": "9999",
+                "country_subentity": "Example province",
+                "country": {
+                  "identification_code": "BE"
+                }
+              },
+              "physical_location": {
+                "street_name": "Warehouse street 7",
+                "city_name": "Exampleville",
+                "country": {
+                  "identification_code": "BE"
+                }
+              },
+              "party_tax_scheme": {
+                "company_id": "BE0123456789",
+                "tax_scheme": {
+                  "id": "VAT"
+                }
+              },
+              "legal_entity": {
+                "registration_name": "Acme Example BV",
+                "company_id": "BE0123456789"
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-payment-means-details",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "payment_means": [
+            {
+              "payment_means_code": "30",
+              "payment_means_code_attributes": {
+                "name": "Credit transfer"
+              },
+              "payment_due_date": "2026-02-14",
+              "instruction_id": "INSTR-1",
+              "instruction_note": "Pay on time",
+              "payment_id": "PAY-1",
+              "payee_financial_account": {
+                "id": "BE00000000000000",
+                "name": "Example Account",
+                "financial_institution_branch": {
+                  "id": "BRANCH-1"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-attachment-external-reference",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "additional_document_references": [
+            {
+              "id": "DOC-1",
+              "document_type_code": "1301",
+              "document_type": "Terms",
+              "document_description": "The terms of the sale",
+              "attachment": {
+                "external_reference": "https://documents.example.test/terms"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-delivery-location-line-without-text",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "delivery": {
+            "delivery_location": {
+              "address_lines": [
+                {}
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "write-address-line-with-empty-text",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "postal_address": {
+                "address_lines": [
+                  {
+                    "line": ""
+                  }
+                ]
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-attribute-not-in-schema",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours",
+                "standard_item_identification": "ITEM-CODE-0001",
+                "standard_item_identification_attributes": {
+                  "schemeID": "SYN",
+                  "listID": "SYN-LIST"
+                }
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-company-legal-form-language",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "legal_entity": {
+                "registration_name": "Acme Example BV",
+                "company_legal_form": "BV",
+                "company_legal_form_attributes": {
+                  "languageID": "en"
+                }
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-settlement-period-of-four-months",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "payment_terms": {
+            "note": "Net 30",
+            "settlement_period": {
+              "start_date": "2026-02-28",
+              "end_date": "2026-07-01"
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "write-payment-mandate-account",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "payment_means": [
+            {
+              "payment_means_code": "49",
+              "payment_mandate": {
+                "id": "MANDATE-1",
+                "payee_financial_account": {
+                  "id": "BE11111111111111"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-buyer-reference-empty",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "buyer_reference": ""
+        }
+      }
+    },
+    {
+      "id": "write-buyer-reference-zero",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "buyer_reference": "0"
+        }
+      }
+    },
+    {
+      "id": "write-attribute-above-ascii",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "endpoint_id": "BE0123456789",
+              "endpoint_id_scheme_id": "caf\u00e9"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-character-xml-forbids",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "note": "Line\u000bbreak"
+        }
+      }
+    },
+    {
+      "id": "write-attachment-invalid-base64",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "additional_document_references": [
+            {
+              "id": "DOC-1",
+              "attachment": {
+                "base64_content": "SGVsbG8",
+                "file_name": "hello.txt",
+                "mime_type": "text/plain"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-address-line-without-text",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "postal_address": {
+                "address_lines": [
+                  {}
+                ]
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-contract-reference-without-id",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "contract_document_reference": {
+            "id": null
+          }
+        }
+      }
+    },
+    {
+      "id": "write-order-reference-without-id",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "order_reference": {
+            "sales_order_id": "SO-1"
+          }
+        }
+      }
+    },
+    {
+      "id": "write-party-tax-scheme-without-scheme",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV",
+              "party_tax_scheme": {
+                "company_id": "BE0123456789"
+              }
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-tax-category-without-scheme",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "allowance_charges": [
+            {
+              "charge_indicator": false,
+              "amount": 10,
+              "tax_category": {
+                "id": "S"
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-additional-item-property-without-name",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours",
+                "additional_item_properties": [
+                  {
+                    "value": "Red"
+                  }
+                ]
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-invoice-line-without-item",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 380,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-credit-note-other-type-code",
+      "ability": "generator.credit_note",
+      "op": "write.credit_note",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV-2026-0001",
+          "issue_date": "2026-01-15",
+          "invoice_type_code": 384,
+          "document_currency_code": "EUR",
+          "accounting_supplier_party": {
+            "party": {
+              "name": "Acme Example BV"
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "name": "Beta Example NV"
+            }
+          },
+          "legal_monetary_total": {
+            "line_extension_amount": 100,
+            "tax_exclusive_amount": 100,
+            "tax_inclusive_amount": 121,
+            "payable_amount": 121
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ],
+          "credit_note_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 2,
+              "unit_code": "H87",
+              "line_extension_amount": 100,
+              "item": {
+                "name": "Advisory hours"
+              },
+              "price": {
+                "price_amount": 50
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "write-xml-escaping-with-tax-schemes",
+      "ability": "generator.invoice",
+      "op": "write.invoice",
+      "input": {
+        "currency_id": "EUR",
+        "document": {
+          "id": "INV & <2026> \"001\" 'A'",
+          "issue_date": "2026-03-10",
+          "note": "Line1\r\nLine2\t<tag attr=\"val\">& 'ok' caf\u00e9",
+          "document_currency_code": "GBP",
+          "accounting_supplier_party": {
+            "party": {
+              "endpoint_id": "0000000000",
+              "endpoint_id_scheme_id": "7",
+              "name": "A & B <Ltd> \"Quoted\""
+            }
+          },
+          "accounting_customer_party": {
+            "party": {
+              "endpoint_id": "billing@buyer.example.test",
+              "endpoint_id_scheme_id": "EM",
+              "name": "C & D 'Partner'"
+            }
+          },
+          "payment_terms": {
+            "note": "Discount test",
+            "amount": 5.0,
+            "settlement_period": {
+              "start_date": "2026-01-10",
+              "end_date": "2026-02-15"
+            }
+          },
+          "tax_total": {
+            "tax_amount": 0.0,
+            "tax_sub_totals": [
+              {
+                "taxable_amount": 100.0,
+                "tax_amount": 0.0,
+                "tax_category": {
+                  "percent": 0.0,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  }
+                }
+              },
+              {
+                "taxable_amount": 50.0,
+                "tax_amount": 10.5,
+                "tax_category": {
+                  "percent": 21.0,
+                  "tax_scheme": {
+                    "id": "VAT"
+                  }
+                }
+              }
+            ]
+          },
+          "legal_monetary_total": {
+            "payable_amount": 160.5
+          },
+          "invoice_lines": [
+            {
+              "id": "1",
+              "invoiced_quantity": 1.25,
+              "line_extension_amount": 150.0,
+              "item": {
+                "name": "Widget <A&B>",
+                "commodity_classification": {},
+                "classified_tax_category": {
+                  "percent": 0.0,
+                  "tax_exemption_reason_code": "VATEX-EU-O",
+                  "tax_scheme": {
+                    "id": "VAT"
+                  }
+                }
+              },
+              "price": {
+                "price_amount": 120.0
+              }
+            }
+          ]
+        }
+      }
     }
   ]
 }

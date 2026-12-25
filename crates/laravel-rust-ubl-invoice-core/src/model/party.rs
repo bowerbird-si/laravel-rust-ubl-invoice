@@ -79,6 +79,15 @@ impl AddressLine {
     pub fn line(&self) -> Option<&str> {
         self.line.as_deref()
     }
+
+    /// Checks that `cbc:Line` is set, as the schema requires. PHP has no such check and writes the
+    /// element without it.
+    pub fn validate(&self) -> Result<(), UblError> {
+        if self.line.is_none() {
+            return Err(UblError::Validation("Missing AddressLine Line".to_owned()));
+        }
+        Ok(())
+    }
 }
 
 /// Postal or physical address (`cac:PostalAddress` / `cac:Address`).

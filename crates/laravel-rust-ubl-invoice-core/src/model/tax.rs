@@ -244,6 +244,10 @@ impl TaxCategory {
         if self.id().is_none() {
             return Err(UblError::Validation("Missing taxcategory id".to_owned()));
         }
+        // The schema requires the scheme, which PHP's check leaves out.
+        if self.tax_scheme.is_none() {
+            return Err(UblError::Validation("Missing taxcategory taxscheme".to_owned()));
+        }
         Ok(())
     }
 }
@@ -403,6 +407,10 @@ impl ClassifiedTaxCategory {
     pub fn validate(&self) -> Result<(), UblError> {
         if self.id().is_none() {
             return Err(UblError::Validation("Missing taxcategory id".to_owned()));
+        }
+        // The schema requires the scheme, which PHP's check leaves out.
+        if self.tax_scheme.is_none() {
+            return Err(UblError::Validation("Missing taxcategory taxscheme".to_owned()));
         }
         Ok(())
     }

@@ -77,6 +77,15 @@ pub enum UblError {
         element: String,
     },
 
+    /// An attribute is written that the UBL 2.1 schema does not declare on the element. PHP writes it.
+    #[error("{element} has no attribute {attribute} in UBL 2.1")]
+    UndeclaredAttribute {
+        /// The element that was being written.
+        element: String,
+        /// The attribute.
+        attribute: String,
+    },
+
     /// The XML input contains a `<!DOCTYPE ...>` declaration or DTD, which is forbidden.
     #[error("XML DOCTYPE and DTD declarations are disallowed")]
     DisallowedDtd,

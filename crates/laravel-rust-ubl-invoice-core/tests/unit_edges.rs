@@ -154,7 +154,39 @@ fn ubl_date_and_time_validation_and_diff() {
 
     let d1 = UblDate::from_ymd(2026, 1, 25).unwrap();
     let d2 = UblDate::from_ymd(2026, 2, 5).unwrap();
-    assert_eq!(d1.calendar_diff_day_component(d2), 11);
+    assert_eq!(d1.days_until(d2), 11);
+    assert_eq!(
+        d2.days_until(d1),
+        11,
+        "the order of the two dates does not matter"
+    );
+    // PHP's interval of the same two dates leaves 1 day after four whole months.
+    assert_eq!(
+        UblDate::from_ymd(2026, 2, 28)
+            .unwrap()
+            .days_until(UblDate::from_ymd(2026, 7, 1).unwrap()),
+        123
+    );
+    assert_eq!(
+        UblDate::from_ymd(2000, 1, 1)
+            .unwrap()
+            .days_until(UblDate::from_ymd(2001, 1, 1).unwrap()),
+        366,
+        "2000 is a leap year"
+    );
+    assert_eq!(
+        UblDate::from_ymd(1900, 1, 1)
+            .unwrap()
+            .days_until(UblDate::from_ymd(1901, 1, 1).unwrap()),
+        365,
+        "1900 is not"
+    );
+    assert_eq!(
+        UblDate::from_ymd(1969, 12, 31)
+            .unwrap()
+            .days_until(UblDate::from_ymd(1970, 1, 1).unwrap()),
+        1
+    );
 
     assert_eq!(
         UblTime::parse("09:05:03+01:00").unwrap(),

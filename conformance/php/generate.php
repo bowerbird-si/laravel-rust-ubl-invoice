@@ -109,7 +109,7 @@ foreach (glob($outDir . '/*.json') ?: [] as $oldJson) {
 }
 
 // Process in fixed order so write cases run before read cases that reference them.
-$groupOrder = ['codelists', 'number_formatter', 'validation', 'write', 'read'];
+$groupOrder = ['codelists', 'number_formatter', 'decimal', 'validation', 'write', 'read'];
 $generatedWriteXml = [];
 $manifestFiles = [];
 $totalCases = 0;
@@ -1267,6 +1267,170 @@ function dumpDocument(Invoice $doc): array
 }
 
 /**
+ * Reference model of the exact decimal that the ports have and this PHP package has no type for.
+ *
+ * The cases of `decimal.json` go through these functions, and the Rust and Go ports are compared
+ * with the result: one table, three implementations. A decimal is its sign and its digits before
+ * and after the point, in the canonical form the ports keep.
+ *
+ * @return array{neg: bool, int: string, frac: string}|null
+ */
+function modelDecimalParse(string $text): ?array
+{
+    $text = (string) preg_replace('/^[ \t\n\r]+|[ \t\n\r]+$/', '', $text);
+    $negative = false;
+    if ($text !== '' && ($text[0] === '+' || $text[0] === '-')) {
+        $negative = $text[0] === '-';
+        $text = substr($text, 1);
+    }
+    $point = strpos($text, '.');
+    $int = $point === false ? $text : substr($text, 0, $point);
+    $frac = $point === false ? '' : substr($text, $point + 1);
+    if (($int === '' && $frac === '') || !preg_match('/^[0-9]*$/', $int) || !preg_match('/^[0-9]*$/', $frac)) {
+        return null;
+    }
+    $int = ltrim($int, '0');
+    $frac = rtrim($frac, '0');
+
+    return [
+        'neg' => $negative && $int . $frac !== '',
+        'int' => $int === '' ? '0' : $int,
+        'frac' => $frac,
+    ];
+}
+
+function modelDecimalString(array $decimal): string
+{
+    return ($decimal['neg'] ? '-' : '') . $decimal['int'] . ($decimal['frac'] === '' ? '' : '.' . $decimal['frac']);
+}
+
+/** Adds one to a number written as digits. */
+function modelIncrement(string $digits): string
+{
+    for ($i = strlen($digits) - 1; $i >= 0; $i--) {
+        if ($digits[$i] !== '9') {
+            $digits[$i] = chr(ord($digits[$i]) + 1);
+            return $digits;
+        }
+        $digits[$i] = '0';
+    }
+
+    return '1' . $digits;
+}
+
+function modelGrouped(string $integer, string $thousandsSeparator): string
+{
+    $groups = [];
+    for ($end = strlen($integer); $end > 0; $end -= 3) {
+        array_unshift($groups, substr($integer, max(0, $end - 3), min(3, $end)));
+    }
+
+    return implode($thousandsSeparator, $groups);
+}
+
+function modelDecimalFormat(array $decimal, ?int $decimals, string $decimalSeparator, string $thousandsSeparator): string
+{
+    if ($decimals === null || $decimals === 0) {
+        $decimals = strlen($decimal['frac']);
+    }
+    if ($decimals < 0) {
+        // A multiple of a power of ten, without a fraction.
+        $places = -$decimals;
+        $digits = str_pad($decimal['int'], $places + 1, '0', STR_PAD_LEFT);
+        $cut = strlen($digits) - $places;
+        $next = substr($digits, $cut, 1);
+        if ($next === '' && $decimal['frac'] !== '') {
+            $next = $decimal['frac'][0];
+        }
+        $kept = substr($digits, 0, $cut);
+        if ($next !== '' && $next >= '5') {
+            $kept = modelIncrement($kept);
+        }
+        $kept = ltrim($kept, '0');
+        $negative = $decimal['neg'] && $kept !== '';
+
+        return ($negative ? '-' : '') . modelGrouped($kept === '' ? '0' : $kept . str_repeat('0', $places), $thousandsSeparator);
+    }
+    if ($decimals === 0) {
+        return ($decimal['neg'] ? '-' : '') . modelGrouped($decimal['int'], $thousandsSeparator);
+    }
+    $frac = $decimal['frac'];
+    if (strlen($frac) > $decimals) {
+        $kept = substr($frac, 0, $decimals);
+        $roundUp = $frac[$decimals] >= '5';
+    } else {
+        $kept = str_pad($frac, $decimals, '0');
+        $roundUp = false;
+    }
+    $all = $decimal['int'] . $kept;
+    if ($roundUp) {
+        $all = modelIncrement($all);
+    }
+    $integer = substr($all, 0, -$decimals);
+    $fraction = substr($all, -$decimals);
+    $negative = $decimal['neg'] && trim($all, '0') !== '';
+
+    return ($negative ? '-' : '') . modelGrouped($integer, $thousandsSeparator) . $decimalSeparator . $fraction;
+}
+
+function modelDecimalCompare(array $a, array $b): int
+{
+    $aZero = $a['int'] === '0' && $a['frac'] === '';
+    $bZero = $b['int'] === '0' && $b['frac'] === '';
+    if ($aZero && $bZero) {
+        return 0;
+    }
+    if ($aZero) {
+        return $b['neg'] ? 1 : -1;
+    }
+    if ($bZero) {
+        return $a['neg'] ? -1 : 1;
+    }
+    if ($a['neg'] !== $b['neg']) {
+        return $a['neg'] ? -1 : 1;
+    }
+    $length = max(strlen($a['frac']), strlen($b['frac']));
+    $magnitude = strlen($a['int']) <=> strlen($b['int'])
+        ?: strcmp($a['int'], $b['int'])
+        ?: strcmp(str_pad($a['frac'], $length, '0'), str_pad($b['frac'], $length, '0'));
+
+    return $a['neg'] ? -$magnitude : $magnitude;
+}
+
+/**
+ * The shortest decimal that reads back as the same float, written with plain digits: what the
+ * ports take from a float.
+ *
+ * @return array{neg: bool, int: string, frac: string}|null
+ */
+function modelDecimalFromFloat(float $number): ?array
+{
+    if (!is_finite($number)) {
+        return null;
+    }
+    $precision = ini_set('serialize_precision', '-1');
+    $text = (string) json_encode($number);
+    ini_set('serialize_precision', (string) $precision);
+    if (!preg_match('/^(-?)([0-9]+)(?:\.([0-9]+))?(?:[eE]([+-]?[0-9]+))?$/', $text, $parts)) {
+        return null;
+    }
+    $digits = $parts[2] . ($parts[3] ?? '');
+    $point = strlen($parts[2]) + (int) ($parts[4] ?? 0);
+    $leadingZeros = strlen($digits) - strlen(ltrim($digits, '0'));
+    $digits = ltrim($digits, '0');
+    $point -= $leadingZeros;
+    if ($point <= 0) {
+        $plain = '0.' . str_repeat('0', -$point) . $digits;
+    } elseif ($point >= strlen($digits)) {
+        $plain = $digits . str_repeat('0', $point - strlen($digits));
+    } else {
+        $plain = substr($digits, 0, $point) . '.' . substr($digits, $point);
+    }
+
+    return modelDecimalParse($parts[1] . $plain);
+}
+
+/**
  * @param array<string, mixed> $case
  * @param array<string, string> $generatedWriteXml
  * @return array<string, mixed>
@@ -1293,6 +1457,37 @@ function dispatchCase(array $case, string $assetsDir, array $generatedWriteXml):
                 $constants = (new ReflectionClass($cls))->getConstants();
                 ksort($constants);
                 return ['status' => 'ok', 'constants' => $constants];
+            })(),
+
+            'decimal.parse' => (function () use ($input): array {
+                $decimal = modelDecimalParse((string) $input['text']);
+                return $decimal === null ? ['status' => 'error'] : ['status' => 'ok', 'value' => modelDecimalString($decimal)];
+            })(),
+
+            'decimal.from_float' => (function () use ($input): array {
+                $decimal = modelDecimalFromFloat((float) $input['number']);
+                return $decimal === null ? ['status' => 'error'] : ['status' => 'ok', 'value' => modelDecimalString($decimal)];
+            })(),
+
+            'decimal.format' => (function () use ($input): array {
+                $decimal = modelDecimalParse((string) $input['text']);
+                if ($decimal === null) {
+                    return ['status' => 'error'];
+                }
+                $decimals = array_key_exists('decimals', $input) ? $input['decimals'] : null;
+                return [
+                    'status' => 'ok',
+                    'value' => modelDecimalFormat($decimal, $decimals === null ? null : (int) $decimals, (string) ($input['decimal_separator'] ?? '.'), (string) ($input['thousands_separator'] ?? '')),
+                ];
+            })(),
+
+            'decimal.compare' => (function () use ($input): array {
+                $a = modelDecimalParse((string) $input['a']);
+                $b = modelDecimalParse((string) $input['b']);
+                if ($a === null || $b === null) {
+                    return ['status' => 'error'];
+                }
+                return ['status' => 'ok', 'value' => modelDecimalCompare($a, $b)];
             })(),
 
             'number_formatter.format' => [

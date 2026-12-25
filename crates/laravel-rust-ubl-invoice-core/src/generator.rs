@@ -208,6 +208,7 @@ impl Generator {
         line_kind: LineKind,
         currency_id: &str,
     ) -> Result<String, UblError> {
+        check_schema(doc, lines, kind)?;
         let mut w = XmlWriter::new();
         let root_tag = kind.tag_name();
         w.open_root(root_tag, kind.namespace());
@@ -239,13 +240,24 @@ impl Generator {
             w.text_element("cbc:DueDate", &[], &due_date.format_ymd());
         }
 
+        // From here on each kind follows its own sequence in the UBL 2.1 schema. PHP writes the three
+        // in one order, which the schema refuses for some elements.
+        //
+        // A CreditNote has its tax point date before its type code and its notes, a DebitNote after
+        // its notes, and a DebitNote has no buyer reference.
+        if kind == DocKind::CreditNote
+            && let Some(tax_point_date) = doc.tax_point_date
+        {
+            w.text_element("cbc:TaxPointDate", &[], &tax_point_date.format_ymd());
+        }
+
         if kind != DocKind::DebitNote
             && let Some(type_code) = doc.invoice_type_code
         {
-            let tag = match kind {
-                DocKind::Invoice => "cbc:InvoiceTypeCode",
-                DocKind::CreditNote => "cbc:CreditNoteTypeCode",
-                DocKind::DebitNote => unreachable!(),
+            let tag = if kind == DocKind::Invoice {
+                "cbc:InvoiceTypeCode"
+            } else {
+                "cbc:CreditNoteTypeCode"
             };
             w.text_element(tag, &[], &type_code.to_string());
         }
@@ -254,7 +266,9 @@ impl Generator {
             w.text_element("cbc:Note", &[], note);
         }
 
-        if let Some(tax_point_date) = doc.tax_point_date {
+        if kind != DocKind::CreditNote
+            && let Some(tax_point_date) = doc.tax_point_date
+        {
             w.text_element("cbc:TaxPointDate", &[], &tax_point_date.format_ymd());
         }
 
@@ -268,7 +282,9 @@ impl Generator {
             w.text_element("cbc:AccountingCostCode", &[], cost_code);
         }
 
-        if let Some(buyer_ref) = &doc.buyer_reference {
+        if kind != DocKind::DebitNote
+            && let Some(buyer_ref) = &doc.buyer_reference
+        {
             w.text_element("cbc:BuyerReference", &[], buyer_ref);
         }
 
@@ -284,36 +300,49 @@ impl Generator {
             write_billing_reference(&mut w, billing_ref)?;
         }
 
-        if let Some(contract_ref) = &doc.contract_document_reference {
-            write_simple_id_ref(
-                &mut w,
-                "cac:ContractDocumentReference",
-                contract_ref.id.as_deref(),
-            );
+        // The document references: despatch, receipt, then the originator on an Invoice, the contract,
+        // the additional documents, then the originator on a CreditNote, and the project on an Invoice.
+        if let Some(despatch_ref) = &doc.despatch_document_reference
+            && let Some(id) = despatch_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:DespatchDocumentReference", id);
         }
 
-        if let Some(despatch_ref) = &doc.despatch_document_reference {
-            write_simple_id_ref(
-                &mut w,
-                "cac:DespatchDocumentReference",
-                despatch_ref.id.as_deref(),
-            );
+        if let Some(receipt_ref) = &doc.receipt_document_reference
+            && let Some(id) = receipt_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:ReceiptDocumentReference", id);
         }
 
-        if let Some(receipt_ref) = &doc.receipt_document_reference {
-            write_simple_id_ref(&mut w, "cac:ReceiptDocumentReference", receipt_ref.id.as_deref());
+        if kind == DocKind::Invoice
+            && let Some(orig_ref) = &doc.originator_document_reference
+            && let Some(id) = orig_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:OriginatorDocumentReference", id);
+        }
+
+        if let Some(contract_ref) = &doc.contract_document_reference
+            && let Some(id) = contract_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:ContractDocumentReference", id);
         }
 
         for adr in &doc.additional_document_references {
             self.write_additional_document_reference(&mut w, adr)?;
         }
 
-        if let Some(orig_ref) = &doc.originator_document_reference {
-            write_simple_id_ref(&mut w, "cac:OriginatorDocumentReference", orig_ref.id.as_deref());
+        if kind == DocKind::CreditNote
+            && let Some(orig_ref) = &doc.originator_document_reference
+            && let Some(id) = orig_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:OriginatorDocumentReference", id);
         }
 
-        if let Some(proj_ref) = &doc.project_reference {
-            write_simple_id_ref(&mut w, "cac:ProjectReference", proj_ref.id.as_deref());
+        if kind == DocKind::Invoice
+            && let Some(proj_ref) = &doc.project_reference
+            && let Some(id) = proj_ref.id()
+        {
+            write_simple_id_ref(&mut w, "cac:ProjectReference", id);
         }
 
         if let Some(supplier) = &doc.accounting_supplier_party {
@@ -326,6 +355,14 @@ impl Generator {
 
         if let Some(payee) = &doc.payee_party {
             write_payee_party(&mut w, payee);
+        }
+
+        // On a DebitNote the allowances and charges come before the delivery and the payment means.
+        let allowance_charges = doc.allowance_charges.as_deref().unwrap_or(&[]);
+        if kind == DocKind::DebitNote {
+            for ac in allowance_charges {
+                write_allowance_charge(&mut w, ac, currency_id)?;
+            }
         }
 
         if let Some(delivery) = &doc.delivery {
@@ -342,7 +379,7 @@ impl Generator {
             write_payment_terms(&mut w, payment_terms)?;
         }
 
-        if let Some(allowance_charges) = &doc.allowance_charges {
+        if kind != DocKind::DebitNote {
             for ac in allowance_charges {
                 write_allowance_charge(&mut w, ac, currency_id)?;
             }
@@ -440,6 +477,8 @@ impl Generator {
                 )
             };
 
+            // The schema takes base64 only. PHP writes any text; a port caller gets an error.
+            base64::decode(&content)?;
             let mut attrs: Vec<(&str, &str)> = Vec::new();
             if let Some(mime) = mime_type.as_deref() {
                 attrs.push(("mimeCode", mime));
@@ -465,6 +504,110 @@ impl Generator {
 
 fn php_empty_str(s: &str) -> bool {
     s.is_empty() || s == "0"
+}
+
+/// Checks what the UBL 2.1 schema requires and PHP writes without: the ID of each document
+/// reference and of the order reference, the line of an address line, the scheme of a party's tax
+/// scheme and of a tax category, the name of an additional item property, and the item of an invoice
+/// or credit note line, and an invoice period or an order line reference on a debit note line. The
+/// schema also has no place for a supplier account ID on the supplier party; the customer party has
+/// it.
+fn check_schema(doc: &Invoice, lines: &[InvoiceLine], kind: DocKind) -> Result<(), UblError> {
+    if doc.accounting_supplier_party.as_ref().is_some_and(|party| {
+        party
+            .supplier_assigned_account_id
+            .as_deref()
+            .is_some_and(|id| !php_empty_str(id))
+    }) {
+        return Err(UblError::Validation(
+            "AccountingSupplierParty has no SupplierAssignedAccountID in UBL 2.1; the customer party has"
+                .to_owned(),
+        ));
+    }
+    if let Some(reference) = &doc.order_reference {
+        reference.validate()?;
+    }
+    if let Some(reference) = &doc.contract_document_reference {
+        reference.validate()?;
+    }
+    if let Some(reference) = &doc.despatch_document_reference {
+        reference.validate()?;
+    }
+    if let Some(reference) = &doc.receipt_document_reference {
+        reference.validate()?;
+    }
+    if let Some(reference) = &doc.originator_document_reference {
+        reference.validate()?;
+    }
+    if let Some(reference) = &doc.project_reference {
+        reference.validate()?;
+    }
+    let parties = [
+        doc.accounting_supplier_party
+            .as_ref()
+            .and_then(|party| party.party.as_ref()),
+        doc.accounting_customer_party
+            .as_ref()
+            .and_then(|party| party.party.as_ref()),
+        doc.delivery
+            .as_ref()
+            .and_then(|delivery| delivery.delivery_party.as_ref()),
+    ];
+    for party in parties.into_iter().flatten() {
+        if let Some(scheme) = party.party_tax_scheme() {
+            scheme.validate()?;
+        }
+    }
+    // Every address of the document: under a party, and where the delivery goes.
+    let addresses = parties
+        .into_iter()
+        .flatten()
+        .flat_map(|party| {
+            [party.postal_address(), party.physical_location()]
+                .into_iter()
+                .flatten()
+        })
+        .chain(
+            doc.delivery
+                .as_ref()
+                .and_then(|delivery| delivery.delivery_location.as_ref()),
+        );
+    for address in addresses {
+        for line in address.address_lines() {
+            line.validate()?;
+        }
+    }
+    for line in lines {
+        if kind != DocKind::DebitNote && line.item.is_none() {
+            return Err(UblError::Validation(if kind == DocKind::Invoice {
+                "Missing InvoiceLine Item".to_owned()
+            } else {
+                "Missing CreditNoteLine Item".to_owned()
+            }));
+        }
+        if kind == DocKind::DebitNote {
+            // PHP's DebitNoteLine is its InvoiceLine, so it writes both.
+            for (written, element) in [
+                (line.invoice_period.is_some(), "InvoicePeriod"),
+                (line.order_line_reference.is_some(), "OrderLineReference"),
+            ] {
+                if written {
+                    return Err(UblError::Validation(format!(
+                        "DebitNoteLine has no {element} in UBL 2.1; an invoice line and a credit note line have"
+                    )));
+                }
+            }
+        }
+        if let Some(item) = line.item() {
+            for property in item.additional_item_properties() {
+                property.validate()?;
+            }
+            if let Some(category) = item.classified_tax_category() {
+                category.validate()?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Formats the scheme of `cbc:EndpointID` as PHP does: a numeric string becomes a four-digit number
@@ -494,15 +637,11 @@ fn format_endpoint_scheme_id(scheme_id: &str) -> String {
     }
 }
 
-fn write_simple_id_ref(w: &mut XmlWriter, tag: &str, id: Option<&str>) {
-    match id {
-        Some(val) => {
-            w.open_element(tag, &[]);
-            w.text_element("cbc:ID", &[], val);
-            w.close_element(tag);
-        }
-        None => w.empty_element(tag, &[]),
-    }
+/// Writes a document reference with its ID, which `check_schema` made sure is there.
+fn write_simple_id_ref(w: &mut XmlWriter, tag: &str, id: &str) {
+    w.open_element(tag, &[]);
+    w.text_element("cbc:ID", &[], id);
+    w.close_element(tag);
 }
 
 fn write_invoice_period(w: &mut XmlWriter, period: &InvoicePeriod) -> Result<(), UblError> {
@@ -522,12 +661,8 @@ fn write_invoice_period(w: &mut XmlWriter, period: &InvoicePeriod) -> Result<(),
 }
 
 fn write_order_reference(w: &mut XmlWriter, order: &OrderReference) {
-    if order.id.is_none() && order.sales_order_id.is_none() && order.issue_date.is_none() {
-        w.empty_element("cac:OrderReference", &[]);
-        return;
-    }
     w.open_element("cac:OrderReference", &[]);
-    if let Some(id) = &order.id {
+    if let Some(id) = order.id() {
         w.text_element("cbc:ID", &[], id);
     }
     if let Some(sales_id) = &order.sales_order_id {
@@ -708,14 +843,9 @@ fn write_address(w: &mut XmlWriter, tag: &str, a: &Address) {
 }
 
 fn write_address_line(w: &mut XmlWriter, line: &AddressLine) {
-    match &line.line {
-        Some(v) => {
-            w.open_element("cac:AddressLine", &[]);
-            w.text_element("cbc:Line", &[], v);
-            w.close_element("cac:AddressLine");
-        }
-        None => w.empty_element("cac:AddressLine", &[]),
-    }
+    w.open_element("cac:AddressLine", &[]);
+    w.text_element("cbc:Line", &[], line.line().unwrap_or(""));
+    w.close_element("cac:AddressLine");
 }
 
 fn write_country(w: &mut XmlWriter, tag: &str, c: &Country) {
@@ -792,10 +922,6 @@ fn write_legal_entity(w: &mut XmlWriter, le: &LegalEntity) {
 }
 
 fn write_party_tax_scheme(w: &mut XmlWriter, pts: &PartyTaxScheme) {
-    if pts.registration_name.is_none() && pts.company_id.is_none() && pts.tax_scheme.is_none() {
-        w.empty_element("cac:PartyTaxScheme", &[]);
-        return;
-    }
     w.open_element("cac:PartyTaxScheme", &[]);
     if let Some(v) = &pts.registration_name {
         w.text_element("cbc:RegistrationName", &[], v);
@@ -904,7 +1030,7 @@ fn write_payment_means(w: &mut XmlWriter, pm: &PaymentMeans) {
         w.text_element("cbc:PaymentID", &[], v);
     }
     if let Some(pfa) = &pm.payee_financial_account {
-        write_payee_financial_account(w, pfa);
+        write_financial_account(w, "cac:PayeeFinancialAccount", pfa);
     }
     if let Some(mandate) = &pm.payment_mandate {
         write_payment_mandate(w, mandate);
@@ -912,12 +1038,15 @@ fn write_payment_means(w: &mut XmlWriter, pm: &PaymentMeans) {
     w.close_element("cac:PaymentMeans");
 }
 
-fn write_payee_financial_account(w: &mut XmlWriter, pfa: &PayeeFinancialAccount) {
+/// Writes a financial account under `tag`: `cac:PayeeFinancialAccount` in payment means, and
+/// `cac:PayerFinancialAccount` in a payment mandate, where PHP writes the payee's element, which the
+/// schema has no place for.
+fn write_financial_account(w: &mut XmlWriter, tag: &str, pfa: &PayeeFinancialAccount) {
     if pfa.id.is_none() && pfa.name.is_none() && pfa.financial_institution_branch.is_none() {
-        w.empty_element("cac:PayeeFinancialAccount", &[]);
+        w.empty_element(tag, &[]);
         return;
     }
-    w.open_element("cac:PayeeFinancialAccount", &[]);
+    w.open_element(tag, &[]);
     if let Some(id) = &pfa.id {
         w.text_element("cbc:ID", &[], id);
     }
@@ -927,7 +1056,7 @@ fn write_payee_financial_account(w: &mut XmlWriter, pfa: &PayeeFinancialAccount)
     if let Some(fib) = &pfa.financial_institution_branch {
         write_financial_institution_branch(w, fib);
     }
-    w.close_element("cac:PayeeFinancialAccount");
+    w.close_element(tag);
 }
 
 fn write_financial_institution_branch(w: &mut XmlWriter, fib: &FinancialInstitutionBranch) {
@@ -945,7 +1074,7 @@ fn write_payment_mandate(w: &mut XmlWriter, pm: &PaymentMandate) {
     w.open_element("cac:PaymentMandate", &[]);
     w.optional_text_element("cbc:ID", &[], pm.id.as_deref());
     if let Some(pfa) = &pm.payee_financial_account {
-        write_payee_financial_account(w, pfa);
+        write_financial_account(w, "cac:PayerFinancialAccount", pfa);
     }
     w.close_element("cac:PaymentMandate");
 }
@@ -986,9 +1115,13 @@ fn write_settlement_period(w: &mut XmlWriter, sp: &SettlementPeriod) -> Result<(
     if let Some(end) = sp.end_date {
         w.text_element("cbc:EndDate", &[], &end.format_ymd());
     }
+    // The days between the two dates. PHP writes the days left after whole months of its interval.
     if let (Some(start), Some(end)) = (sp.start_date, sp.end_date) {
-        let days = start.calendar_diff_day_component(end);
-        w.text_element("cbc:DurationMeasure", &[("unitCode", "DAY")], &days.to_string());
+        w.text_element(
+            "cbc:DurationMeasure",
+            &[("unitCode", "DAY")],
+            &start.days_until(end).to_string(),
+        );
     }
     w.close_element("cac:SettlementPeriod");
     Ok(())
@@ -1243,11 +1376,27 @@ fn write_line(
     if let Some(olr) = &line.order_line_reference {
         write_order_line_reference(w, olr)?;
     }
-    for ac in &line.allowance_charges {
-        write_allowance_charge(w, ac, currency_id)?;
-    }
-    if let Some(tt) = &line.tax_total {
-        write_tax_total(w, tt, currency_id)?;
+    // On an invoice line the allowances and charges come before the tax total, on a credit note line
+    // and a debit note line after it. PHP writes the order of an invoice line for all three.
+    let allowance_charges = |w: &mut XmlWriter| -> Result<(), UblError> {
+        for ac in &line.allowance_charges {
+            write_allowance_charge(w, ac, currency_id)?;
+        }
+        Ok(())
+    };
+    match kind {
+        LineKind::Invoice => {
+            allowance_charges(w)?;
+            if let Some(tt) = &line.tax_total {
+                write_tax_total(w, tt, currency_id)?;
+            }
+        }
+        LineKind::CreditNote | LineKind::DebitNote => {
+            if let Some(tt) = &line.tax_total {
+                write_tax_total(w, tt, currency_id)?;
+            }
+            allowance_charges(w)?;
+        }
     }
     if let Some(item) = &line.item {
         write_item(w, item)?;

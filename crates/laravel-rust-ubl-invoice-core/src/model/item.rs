@@ -4,9 +4,9 @@
 
 use std::fmt;
 
-use crate::Decimal;
 use crate::codelists::UnitCode;
 use crate::model::{ClassifiedTaxCategory, Country, TaxCategory};
+use crate::{Decimal, UblError};
 
 /// Allowance or charge reason code (`cbc:AllowanceChargeReasonCode`).
 ///
@@ -21,18 +21,25 @@ pub enum ReasonCode {
 }
 
 impl ReasonCode {
-    /// Parses a reason code string matching PHP's `AllowanceCharge::parseAllowanceChargeReasonCode`.
+    /// Parses a reason code string as PHP's `AllowanceCharge::parseAllowanceChargeReasonCode` does:
+    /// a whole number with PHP's whitespace around it and an optional sign is a number, and any other
+    /// text stays as it is. PHP also cuts `"1.5"` to `1` and reads `"1e3"` as `1000`; those stay text.
     #[must_use]
     pub fn parse(value: &str) -> Self {
-        let trimmed = value.trim();
-        if !trimmed.is_empty()
-            && trimmed.bytes().all(|b| b.is_ascii_digit())
+        let trimmed = value.trim_matches(is_php_space);
+        let digits = trimmed.strip_prefix(['+', '-']).unwrap_or(trimmed);
+        if !digits.is_empty()
+            && digits.bytes().all(|b| b.is_ascii_digit())
             && let Ok(num) = trimmed.parse::<i64>()
         {
             return Self::Numeric(num);
         }
         Self::Text(value.to_owned())
     }
+}
+
+fn is_php_space(ch: char) -> bool {
+    matches!(ch, ' ' | '\t' | '\n' | '\r' | '\u{0B}' | '\u{0C}')
 }
 
 impl fmt::Display for ReasonCode {
@@ -235,6 +242,16 @@ impl AdditionalItemProperty {
     #[must_use]
     pub fn value(&self) -> Option<&str> {
         self.value.as_deref()
+    }
+
+    /// Checks that `cbc:Name` is set, as the schema requires. PHP has no such check.
+    pub fn validate(&self) -> Result<(), UblError> {
+        if self.name.is_none() {
+            return Err(UblError::Validation(
+                "Missing AdditionalItemProperty Name".to_owned(),
+            ));
+        }
+        Ok(())
     }
 }
 

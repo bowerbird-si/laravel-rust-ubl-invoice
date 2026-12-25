@@ -20,9 +20,11 @@ impl NumberFormatter {
     ///
     /// - When `decimals` is `None` or `Some(0)` (PHP's loose `$decimals == null` check), the value is
     ///   written with the digits it has.
-    /// - Otherwise it is rounded half away from zero to `decimals` places.
+    /// - A positive `decimals` rounds the value half away from zero to that many places.
+    /// - A negative `decimals` rounds it half away from zero to a multiple of a power of ten
+    ///   (`Some(-1)` rounds `15` to `20`), and no fraction is written.
     /// - The digits before the point are grouped in threes with `thousands_separator`, and
-    ///   `decimal_separator` is written before the other digits when `decimals` is not zero.
+    ///   `decimal_separator` is written before the fraction when there is one.
     /// - A negative value that rounds to zero is written without its sign, as PHP's
     ///   `number_format(-0.004, 2)` is.
     ///
@@ -39,27 +41,31 @@ impl NumberFormatter {
     /// assert_eq!(NumberFormatter::format(&Decimal::parse("1.005")?, Some(2), ".", ""), "1.01");
     /// assert_eq!(NumberFormatter::format(&Decimal::parse("1.50")?, None, ".", ""), "1.5");
     /// assert_eq!(NumberFormatter::format(&Decimal::parse("1234.5")?, Some(2), ",", "."), "1.234,50");
+    /// assert_eq!(NumberFormatter::format(&Decimal::parse("15")?, Some(-1), ".", ""), "20");
     /// # Ok::<(), laravel_rust_ubl_invoice_core::UblError>(())
     /// ```
     #[must_use]
     pub fn format(
         value: &Decimal,
-        decimals: Option<usize>,
+        decimals: Option<i32>,
         decimal_separator: &str,
         thousands_separator: &str,
     ) -> String {
         let decimals = match decimals {
-            None | Some(0) => value.scale(),
+            None | Some(0) => i32::try_from(value.scale()).unwrap_or(i32::MAX),
             Some(decimals) => decimals,
         };
-        format_rounded(value, decimals, decimal_separator, thousands_separator)
+        match usize::try_from(decimals) {
+            Ok(decimals) => format_rounded(value, decimals, decimal_separator, thousands_separator),
+            Err(_) => format_to_tens(value, decimals.unsigned_abs(), thousands_separator),
+        }
     }
 
     /// Formats `value` with standard UBL separators (`.` decimal, no thousands separator).
     ///
     /// PHP equivalent: `NumNum\UBL\NumberFormatter::format($number, $decimals)`.
     #[must_use]
-    pub fn format_default(value: &Decimal, decimals: Option<usize>) -> String {
+    pub fn format_default(value: &Decimal, decimals: Option<i32>) -> String {
         Self::format(value, decimals, ".", "")
     }
 }
@@ -73,17 +79,7 @@ fn format_rounded(
     thousands_separator: &str,
 ) -> String {
     let (integer, fraction, negative) = rounded_digits(value, decimals);
-    let mut out = String::new();
-    if negative {
-        out.push('-');
-    }
-    let length = integer.len();
-    for (index, digit) in integer.iter().enumerate() {
-        if index > 0 && (length - index).is_multiple_of(3) {
-            out.push_str(thousands_separator);
-        }
-        out.push(char::from(*digit));
-    }
+    let mut out = grouped(&integer, negative, thousands_separator);
     if decimals > 0 {
         out.push_str(decimal_separator);
         for digit in &fraction {
@@ -91,6 +87,39 @@ fn format_rounded(
         }
     }
     out
+}
+
+/// PHP's `number_format($number, -$places)`: `value` rounded half away from zero to a multiple of
+/// `10^places`, without a fraction.
+fn format_to_tens(value: &Decimal, places: u32, thousands_separator: &str) -> String {
+    let places = places as usize;
+    let integer = value.integer_digits().as_bytes();
+    // Zeros in front leave one digit when the value has fewer digits than the power of ten.
+    let mut digits = vec![b'0'; places + 1];
+    digits.extend_from_slice(integer);
+    let cut = digits.len() - places;
+    let round_up = digits
+        .get(cut)
+        .or_else(|| value.fraction_digits().as_bytes().first())
+        .is_some_and(|digit| *digit >= b'5');
+    digits.truncate(cut);
+    if round_up {
+        increment(&mut digits);
+    }
+    while digits.len() > 1 && digits[0] == b'0' {
+        digits.remove(0);
+    }
+    // A value that rounds to zero is `0`, without the zeros of the power of ten.
+    if digits.iter().all(|digit| *digit == b'0') {
+        digits.truncate(1);
+    } else {
+        digits.resize(digits.len() + places, b'0');
+    }
+    grouped(
+        &digits,
+        value.is_negative() && digits.iter().any(|digit| *digit != b'0'),
+        thousands_separator,
+    )
 }
 
 /// The digits of `value` rounded half away from zero to `decimals` places: those before the point,
@@ -108,25 +137,46 @@ fn rounded_digits(value: &Decimal, decimals: usize) -> (Vec<u8>, Vec<u8>, bool) 
     digits.extend_from_slice(value.integer_digits().as_bytes());
     digits.extend_from_slice(kept);
     if round_up {
-        let mut overflow = true;
-        for digit in digits.iter_mut().rev() {
-            if *digit == b'9' {
-                *digit = b'0';
-            } else {
-                *digit += 1;
-                overflow = false;
-                break;
-            }
-        }
-        if overflow {
-            digits.insert(0, b'1');
-        }
+        increment(&mut digits);
     }
     // A value that has fewer digits after the point than asked for is padded, never rounded up.
     digits.resize(digits.len() + decimals.saturating_sub(kept.len()), b'0');
     let negative = value.is_negative() && digits.iter().any(|digit| *digit != b'0');
     let (integer, fraction) = digits.split_at(digits.len() - decimals);
     (integer.to_vec(), fraction.to_vec(), negative)
+}
+
+/// Adds one to a number written as digits.
+fn increment(digits: &mut Vec<u8>) {
+    let mut overflow = true;
+    for digit in digits.iter_mut().rev() {
+        if *digit == b'9' {
+            *digit = b'0';
+        } else {
+            *digit += 1;
+            overflow = false;
+            break;
+        }
+    }
+    if overflow {
+        digits.insert(0, b'1');
+    }
+}
+
+/// The digits of a whole number with its sign, grouped in threes.
+fn grouped(integer: &[u8], negative: bool, thousands_separator: &str) -> String {
+    let mut out = String::new();
+    if negative {
+        out.push('-');
+    }
+    let length = integer.len();
+    for (index, digit) in integer.iter().enumerate() {
+        if index > 0 && (length - index).is_multiple_of(3) {
+            out.push_str(thousands_separator);
+        }
+        out.push(char::from(*digit));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -136,7 +186,7 @@ mod tests {
 
     fn format(
         text: &str,
-        decimals: Option<usize>,
+        decimals: Option<i32>,
         decimal_separator: &str,
         thousands_separator: &str,
     ) -> String {
@@ -176,12 +226,44 @@ mod tests {
     }
 
     #[test]
+    fn a_negative_count_rounds_to_a_power_of_ten() {
+        let cases = [
+            ("15", -1, "20"),
+            ("14", -1, "10"),
+            ("4", -1, "0"),
+            ("5", -1, "10"),
+            ("50", -2, "100"),
+            ("40", -2, "0"),
+            ("1234", -1, "1230"),
+            ("1234", -3, "1000"),
+            ("950", -2, "1000"),
+            ("995", -2, "1000"),
+            ("999999", -3, "1,000,000"),
+            ("-15", -1, "-20"),
+            ("-14", -1, "-10"),
+            ("1250.5", -2, "1,300"),
+            ("0", -1, "0"),
+            ("10", -2, "0"),
+            ("-1", -1, "0"),
+        ];
+        for (text, decimals, expected) in cases {
+            let separator = if expected.contains(',') { "," } else { "" };
+            assert_eq!(
+                format(text, Some(decimals), ".", separator),
+                expected,
+                "{text} at {decimals}"
+            );
+        }
+    }
+
+    #[test]
     fn a_value_that_rounds_to_zero_loses_its_sign() {
         assert_eq!(format("-0.004", Some(2), ".", ""), "0.00");
         assert_eq!(format("-0.04", Some(1), ".", ""), "0.0");
         assert_eq!(format("-0.06", Some(1), ".", ""), "-0.1");
         assert_eq!(format("-0.001", None, ".", ""), "-0.001");
         assert_eq!(format("-0.000", Some(2), ".", ""), "0.00");
+        assert_eq!(format("-4", Some(-1), ".", ""), "0");
     }
 
     #[test]

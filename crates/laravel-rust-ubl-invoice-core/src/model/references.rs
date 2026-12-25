@@ -451,6 +451,15 @@ impl OrderReference {
     pub fn issue_date(&self) -> Option<UblDate> {
         self.issue_date
     }
+
+    /// Checks that `cbc:ID` is set, as the schema requires. PHP has no such check and writes the
+    /// element without it.
+    pub fn validate(&self) -> Result<(), UblError> {
+        if self.id.is_none() {
+            return Err(UblError::Validation("Missing OrderReference ID".to_owned()));
+        }
+        Ok(())
+    }
 }
 
 /// Line-level purchase order reference (`cac:OrderLineReference`).
@@ -522,6 +531,17 @@ macro_rules! simple_id_reference {
             #[must_use]
             pub fn id(&self) -> Option<&str> {
                 self.id.as_deref()
+            }
+
+            /// Checks that `cbc:ID` is set, as the schema requires. PHP has no such check and writes
+            /// the element without it.
+            pub fn validate(&self) -> Result<(), UblError> {
+                if self.id.is_none() {
+                    return Err(UblError::Validation(
+                        concat!("Missing ", $php, " ID").to_owned(),
+                    ));
+                }
+                Ok(())
             }
         }
     };

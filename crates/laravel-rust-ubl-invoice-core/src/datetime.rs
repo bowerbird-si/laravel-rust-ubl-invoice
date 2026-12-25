@@ -106,27 +106,26 @@ impl UblDate {
         }
     }
 
-    /// Computes the calendar day component of the difference between two dates, matching PHP's
-    /// `$endDate->diff($startDate)->format("%d")` used in `SettlementPeriod::xmlSerialize`.
+    /// The number of days between two calendar dates, whichever of them is later.
+    ///
+    /// PHP's `SettlementPeriod::xmlSerialize` writes `$endDate->diff($startDate)->format("%d")`, the
+    /// days left after whole months: from `2026-01-10` to `2026-02-15` it writes `5`, where 36 days
+    /// lie between the two dates.
     #[must_use]
-    pub fn calendar_diff_day_component(self, other: Self) -> u8 {
-        let (early, late) = if self <= other {
-            (self, other)
-        } else {
-            (other, self)
-        };
-        if late.day >= early.day {
-            late.day - early.day
-        } else {
-            let (prev_year, prev_month) = if late.month == 1 {
-                (late.year - 1, 12)
-            } else {
-                (late.year, late.month - 1)
-            };
-            let prev_days = days_in_month(prev_year, prev_month);
-            let adjusted = prev_days.saturating_sub(early.day);
-            adjusted.saturating_add(late.day)
-        }
+    pub fn days_until(self, other: Self) -> u32 {
+        u32::try_from(self.to_epoch_day().abs_diff(other.to_epoch_day())).unwrap_or(u32::MAX)
+    }
+
+    /// The days from 1970-01-01 in the proleptic Gregorian calendar, negative before it.
+    fn to_epoch_day(self) -> i64 {
+        let year = i64::from(self.year) - i64::from(self.month <= 2);
+        let month = i64::from(self.month);
+        let era = if year >= 0 { year } else { year - 399 } / 400;
+        let year_of_era = year - era * 400;
+        let day_of_year =
+            (153 * if month > 2 { month - 3 } else { month + 9 } + 2) / 5 + i64::from(self.day) - 1;
+        let day_of_era = year_of_era * 365 + year_of_era / 4 - year_of_era / 100 + day_of_year;
+        era * 146097 + day_of_era - 719468
     }
 }
 

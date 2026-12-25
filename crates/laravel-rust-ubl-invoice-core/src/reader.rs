@@ -357,6 +357,10 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
                 // Only a carriage return written in the document is a line end; one that comes from a
                 // reference (`&#13;`) stays, so `&#13;` followed by a line feed reads as `\r\n`.
                 let text = normalize_line_ends(&text);
+                // `]]>` written in character data ends a CDATA section in XML; a reference may write it.
+                if text.contains("]]>") {
+                    return Err(UblError::XmlParse(CDATA_END.to_owned()));
+                }
                 hold_text(&mut stack, &mut pending, &text, limits, &mut total_text_bytes)?;
             }
             Event::GeneralRef(e) => {
@@ -387,6 +391,7 @@ fn parse_bounded_tree(xml: &str, limits: ReaderLimits) -> Result<XmlNode, UblErr
 }
 
 const MULTIPLE_ROOTS: &str = "the document has more than one root element";
+const CDATA_END: &str = "`]]>` in character data is not well-formed XML";
 
 /// Turns a parser error into a message with the reason and the byte offset, without what the document
 /// holds there (the parser's own text quotes names and entities).
@@ -1077,8 +1082,10 @@ fn parse_payee_financial_account(node: &XmlNode) -> PayeeFinancialAccount {
 fn parse_payment_mandate(node: &XmlNode) -> PaymentMandate {
     PaymentMandate {
         id: node.child_text(Schema::CBC_NS, "ID").map(str::to_owned),
+        // The schema's name for the account of a mandate, and the one PHP writes and reads.
         payee_financial_account: node
-            .child(Schema::CAC_NS, "PayeeFinancialAccount")
+            .child(Schema::CAC_NS, "PayerFinancialAccount")
+            .or_else(|| node.child(Schema::CAC_NS, "PayeeFinancialAccount"))
             .map(parse_payee_financial_account),
     }
 }

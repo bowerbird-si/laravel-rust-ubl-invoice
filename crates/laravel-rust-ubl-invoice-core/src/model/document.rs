@@ -875,7 +875,8 @@ impl CreditNote {
 /// OASIS UBL 2.1 Debit Note document (`DebitNote`).
 ///
 /// Emits `cac:RequestedMonetaryTotal` and `cac:DebitNoteLine` (`cbc:DebitedQuantity`), and
-/// omits `cbc:DueDate` and `*TypeCode`.
+/// omits `cbc:DueDate`, `cbc:InvoiceTypeCode` and `cbc:BuyerReference`, for which the UBL 2.1
+/// schema has no place on a DebitNote. PHP writes the buyer reference.
 ///
 /// PHP equivalent: `NumNum\UBL\DebitNote`.
 #[derive(Clone, Debug, PartialEq)]
