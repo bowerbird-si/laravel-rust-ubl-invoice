@@ -56,4 +56,5 @@ A document without `cbc:TaxTotal` is read here; PHP throws a `TypeError` for it.
 | --- | --- | --- |
 | `file-path attachments are disabled; use Attachment::from_bytes or enable allow_file_attachments` | `Attachment::with_file_path` is used while `allow_file_attachments` is off, which is the default in the Laravel adapter | Pass the bytes with `Attachment::from_bytes`, or set `UBL_INVOICE_ALLOW_FILE_ATTACHMENTS=true` for paths you control |
 | `safety limit exceeded: maximum attachment file size (limit …)` | The file is larger than `max_attachment_bytes` | Raise `UBL_INVOICE_MAX_ATTACHMENT_BYTES`, or embed a smaller file |
-| `attachment I/O error: …` | The file cannot be opened or read | Check that the path exists and is readable by the application |
+| `Attachment at filePath does not exist` | `validate()` finds no file at the path of the attachment | Check the path, or pass the bytes with `Attachment::from_bytes` |
+| `attachment I/O error: …` | The file passed `validate()` but could not be opened or read after that | Check that the application may read the file |

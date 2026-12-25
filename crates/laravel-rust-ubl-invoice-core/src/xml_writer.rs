@@ -48,8 +48,9 @@ impl XmlWriter {
         }
     }
 
-    /// Writes ` name="value"` for every attribute, after checking each name and value. An attribute
-    /// the schema does not declare on the element is refused; PHP writes it.
+    /// Writes ` name="value"` for every attribute, after checking each name and value: an attribute
+    /// the schema does not declare on the element is refused, where PHP writes it, and so is a name
+    /// that is not an XML name without a prefix.
     fn write_attributes(&mut self, tag: &str, attrs: &[(&str, &str)]) {
         if attrs.is_empty() || self.failed() {
             return;
@@ -58,7 +59,11 @@ impl XmlWriter {
             .iter()
             .find(|(element, _)| *element == tag)
             .map_or(&[][..], |(_, declared)| *declared);
-        if let Some((attribute, _)) = attrs.iter().find(|(name, _)| !declared.contains(name)) {
+        // A name that is no XML name has its own error below.
+        if let Some((attribute, _)) = attrs
+            .iter()
+            .find(|(name, _)| is_attribute_name(name) && !declared.contains(name))
+        {
             self.fail(UblError::UndeclaredAttribute {
                 element: tag.to_owned(),
                 attribute: (*attribute).to_owned(),

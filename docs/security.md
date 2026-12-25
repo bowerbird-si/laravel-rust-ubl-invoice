@@ -15,7 +15,7 @@ What the package refuses when it reads a document, what it checks when it writes
 
 ## Writing a document
 
-- **Escaping:** text and attribute values are escaped. A character XML 1.0 does not allow is refused, so the output can always be parsed.
+- **Escaping:** text and attribute values are escaped. A character XML 1.0 does not allow is refused instead of being written in a form no parser reads.
 - **Names:** an attribute name must be an XML name without a prefix, and two attributes with one name are refused.
 - **The schema:** the children of each element follow the UBL 2.1 schemas. What the schema requires is required here, and an attribute the schema does not declare on the element is refused. `tests/xsd_order.rs` checks the order of the elements of every write case against the schemas.
 - **Files:** `Attachment::with_file_path` is read only when `GeneratorConfig::allow_file_attachments` is on, which it is not in the Laravel adapter, and never more than `max_attachment_bytes` (10 MiB).

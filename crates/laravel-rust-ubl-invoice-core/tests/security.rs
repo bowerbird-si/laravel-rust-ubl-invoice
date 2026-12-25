@@ -2,8 +2,8 @@
 
 use laravel_rust_ubl_invoice_core::{
     AccountingParty, AdditionalDocumentReference, Attachment, Decimal, Generator, GeneratorConfig, Invoice,
-    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, Party, Price, Reader, ReaderLimits, UblDate, UblError,
-    base64,
+    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, Party, Price, Reader, ReaderLimits, TaxCategory,
+    TaxScheme, TaxSubTotal, TaxTotal, UblDate, UblError, base64,
 };
 
 #[test]
@@ -295,4 +295,85 @@ fn reading_time_grows_with_the_document() {
         large,
         small
     );
+}
+
+/// What the generator refuses in an attribute list: a name that is no XML name, two with one name,
+/// one the schema does not declare, and a character XML 1.0 does not allow in the value. Every
+/// error names the element.
+#[test]
+fn attribute_errors_name_the_element() {
+    let write = |attributes: Vec<(String, String)>| {
+        let category = TaxCategory::new()
+            .with_id("S")
+            .with_id_attributes(attributes)
+            .with_percent(21)
+            .with_tax_scheme(TaxScheme::new().with_id("VAT"));
+        let total = TaxTotal::new().with_tax_amount(21).add_tax_sub_total(
+            TaxSubTotal::new()
+                .with_taxable_amount(100)
+                .with_tax_amount(21)
+                .with_tax_category(category),
+        );
+        Generator::invoice(
+            &Invoice::new()
+                .with_id("INV-1")
+                .with_issue_date(UblDate::from_ymd(2026, 1, 15).expect("a date"))
+                .with_accounting_supplier_party(
+                    AccountingParty::new().with_party(Party::new().with_name("Acme Example BV")),
+                )
+                .with_accounting_customer_party(
+                    AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
+                )
+                .with_tax_total(total)
+                .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121))
+                .with_invoice_lines(vec![
+                    InvoiceLine::new()
+                        .with_id("1")
+                        .with_line_extension_amount(100)
+                        .with_item(Item::new().with_name("Advisory hours")),
+                ]),
+            "EUR",
+        )
+    };
+
+    // A declared attribute is written.
+    let xml = write(vec![("schemeID".to_owned(), "UNCL5305".to_owned())]).expect("a declared attribute");
+    assert!(xml.contains(r#"<cbc:ID schemeID="UNCL5305">S</cbc:ID>"#));
+
+    let refused = "cbc:ID";
+    for (attributes, expected) in [
+        (
+            vec![("a b".to_owned(), "x".to_owned())],
+            "has an attribute name that is not an XML name without a prefix",
+        ),
+        (
+            vec![("x:schemeID".to_owned(), "x".to_owned())],
+            "has an attribute name that is not an XML name without a prefix",
+        ),
+        (
+            vec![("xmlns".to_owned(), "x".to_owned())],
+            "has an attribute name that is not an XML name without a prefix",
+        ),
+        (
+            vec![
+                ("schemeID".to_owned(), "a".to_owned()),
+                ("schemeName".to_owned(), "b".to_owned()),
+                ("schemeID".to_owned(), "c".to_owned()),
+            ],
+            "has two attributes with the same name",
+        ),
+        (
+            vec![("lang".to_owned(), "en".to_owned())],
+            "has no attribute lang in UBL 2.1",
+        ),
+        (
+            vec![("schemeID".to_owned(), "a\u{0B}b".to_owned())],
+            "contains a character XML 1.0 does not allow (U+000B)",
+        ),
+    ] {
+        assert_eq!(
+            write(attributes).expect_err("refused").to_string(),
+            format!("{refused} {expected}")
+        );
+    }
 }
