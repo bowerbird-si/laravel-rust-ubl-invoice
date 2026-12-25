@@ -13,7 +13,7 @@ The configuration, the limits, the error variants and the code lists of `laravel
 | `UBL_INVOICE_MAX_DEPTH` | `max_depth` | `64` | The deepest nesting of elements |
 | `UBL_INVOICE_MAX_ELEMENTS` | `max_elements` | `100000` | The most elements in one document |
 | `UBL_INVOICE_MAX_ATTRIBUTES_PER_ELEMENT` | `max_attributes_per_element` | `64` | The most attributes on one element, namespace declarations counted |
-| `UBL_INVOICE_MAX_TEXT_BYTES` | `max_text_bytes` | `10485760` (10 MiB) | The most text and CDATA kept while reading |
+| `UBL_INVOICE_MAX_TEXT_BYTES` | `max_text_bytes` | `10485760` (10 MiB) | The most text kept while reading: character data, CDATA and attributes, with the name and the value of a namespace declaration |
 | `UBL_INVOICE_ALLOW_FILE_ATTACHMENTS` | `allow_file_attachments` | `false` | Whether the generator may read a file for an attachment |
 | `UBL_INVOICE_MAX_ATTACHMENT_BYTES` | `max_attachment_bytes` | `10485760` (10 MiB) | The largest file read for an attachment |
 

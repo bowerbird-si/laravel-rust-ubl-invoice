@@ -12,7 +12,7 @@ text = "Every amount is a Decimal that keeps its digits, with no float on the wa
 
 [[feature]]
 title = "A bounded reader for untrusted XML"
-text = "Refuses a DOCTYPE, an unknown entity and a value that is not of its type, and caps the bytes, the depth, the elements, the attributes and the text. No error repeats the document."
+text = "Refuses a DOCTYPE, an unknown entity, XML that is not well-formed and a value that is not of its type, and caps the bytes, the depth, the elements, the attributes and the text. The memory grows with the document. No error repeats the document."
 
 [[feature]]
 title = "Invoices, credit notes and debit notes"

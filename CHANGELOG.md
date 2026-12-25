@@ -6,6 +6,23 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+### Security
+
+- The reader held a copy of the namespace name of every element in one. Measured in a release build: a document with one 1 MB `xmlns:p` value and 2,000 elements in that namespace took 1.9 GB of resident memory, and one with a 9 MB value and 100,000 elements was killed under a 3 GB cap. The same documents now take 5.4 MB and 52 MB. The name and the value of a namespace declaration count towards `max_text_bytes`, as every attribute does.
+
+### Fixed
+
+- An invoice whose namespace was written with a character reference, as `xmlns:cac="…CommonAggregateComponents&#45;2"`, was read without its lines: the reader compared the value as it was written. The value is now read as every attribute value is. PHP reads the lines.
+- A prefix declared to no namespace (`xmlns:p=""`) was read. It is refused, as PHP's parser refuses it.
+- A processing instruction whose target is `xml` in another case, as `<?xmL version="1.0"?>`, was read.
+- An element with the prefix `xmlns` (`<xmlns:a/>`) was read.
+- A `<` in an attribute value and two attributes without whitespace between them were read. So were a `<`, a character reference of another form (`&#+65;`) and a character XML 1.0 does not allow in the value of a namespace declaration.
+- A character XML 1.0 does not allow in a comment or in an instruction was read.
+- An XML declaration of another shape than that of XML 1.0 was read.
+- A namespace declaration that comes after an attribute with its prefix, in the same start tag, was refused as undeclared.
+
+Of 482 hand-written documents that were run through PHP's parser, 0.1.0 read 61 that it refuses; each is refused now, and the others are listed under "Differences from PHP" in the README.
+
 ## [0.1.0] - 2026-12-25
 
 Requires `laravel-rust` 0.5 for the adapter crate. `laravel-rust-ubl-invoice-core` needs no framework.
