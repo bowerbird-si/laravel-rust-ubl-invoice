@@ -237,15 +237,22 @@ pub fn same_xml(php: &str, port: &str) -> bool {
 ///   charges in the schema and in the port; PHP writes the order of an invoice line.
 /// - `cbc:DurationMeasure` of a settlement period holds the days between the two dates in the port,
 ///   and the days left after whole months of PHP's interval in PHP.
+/// - A classified tax category writes `cbc:TaxExemptionReason` when it has a reason. PHP writes it
+///   as an empty element when there is a code and no reason, and leaves a reason out without a code.
+/// - The amount of the payment terms carries the currency of the call; PHP writes `EUR` there.
 ///
 /// Lines are paired in order, so a value that differs is one pair.
 pub fn residual_differences(php: &str, port: &str) -> Vec<(String, String)> {
     let php = decode_high_references(php);
     let php = drop_schema_less_references(&php);
     let php = rename_mandate_account(&php);
+    let php = classified_reasons_as_php(&php);
     let php = move_line_tax_total_up(&php);
+    let php = payment_terms_currency(&php);
     let php = root_children_by_tag(&php);
-    let port = root_children_by_tag(port);
+    let port = payment_terms_currency(port);
+    let port = classified_reasons_as_php(&port);
+    let port = root_children_by_tag(&port);
     php.into_iter()
         .zip(port.into_iter().chain(std::iter::repeat(String::new())))
         .filter(|(php, port)| {
@@ -281,6 +288,71 @@ fn rename_mandate_account(xml: &str) -> String {
 
 /// PHP's document with the tax total of a credit note line or a debit note line before the
 /// allowances and charges of the line, as the schema has it and the port writes it.
+/// The document with the exemption reason of every classified tax category that has no code left
+/// out, and with the empty one PHP writes under a code left out. The port writes a reason when it
+/// has one and nothing when it has none; PHP writes one only under a code.
+fn classified_reasons_as_php(xml: &str) -> String {
+    // The indent of the classified tax category being read, and whether it has a code.
+    let mut indent: Option<usize> = None;
+    let mut has_code = false;
+    xml.lines()
+        .filter(|line| {
+            let leading = line.len() - line.trim_start().len();
+            let trimmed = line.trim_start();
+            if let Some(open) = indent {
+                if leading == open && trimmed.starts_with("</cac:ClassifiedTaxCategory>") {
+                    indent = None;
+                } else {
+                    has_code |= trimmed.starts_with("<cbc:TaxExemptionReasonCode");
+                    if trimmed == "<cbc:TaxExemptionReason/>"
+                        || (!has_code && trimmed.starts_with("<cbc:TaxExemptionReason>"))
+                    {
+                        return false;
+                    }
+                }
+            } else if trimmed.starts_with("<cac:ClassifiedTaxCategory") {
+                indent = Some(leading);
+                has_code = false;
+            }
+            true
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The document with the currency of the payment terms amount left out on both sides. The port
+/// writes the currency of the call, PHP always `EUR`.
+fn payment_terms_currency(xml: &str) -> String {
+    let mut in_terms = false;
+    xml.lines()
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("<cac:PaymentTerms") {
+                in_terms = true;
+            } else if trimmed.starts_with("</cac:PaymentTerms>") {
+                in_terms = false;
+            }
+            let currency = if in_terms && trimmed.starts_with("<cbc:Amount ") {
+                currency_attribute(line)
+            } else {
+                None
+            };
+            match currency {
+                Some((from, to)) => format!("{}currencyID=\"X\"{}", &line[..from], &line[to + 1..]),
+                None => line.to_owned(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Where the value of the `currencyID` attribute of a line starts and ends.
+fn currency_attribute(line: &str) -> Option<(usize, usize)> {
+    let from = line.find("currencyID=\"")? + "currencyID=\"".len();
+    let to = from + line[from..].find('"')?;
+    Some((from, to))
+}
+
 fn move_line_tax_total_up(xml: &str) -> String {
     let mut lines: Vec<String> = xml.lines().map(str::to_owned).collect();
     let mut index = 0;
@@ -496,6 +568,10 @@ pub fn compare_read(xml: &str, expected: &Value) -> Verdict {
             // nothing; the port reads none for both.
             differences.retain(|difference| {
                 !(difference.starts_with("/note:") && difference.ends_with("port null against PHP \"\""))
+            });
+            // PHP reads a charge only from the text `true`; the port takes `1` and ` true ` too.
+            differences.retain(|difference| {
+                !(difference.contains("/charge_indicator: port true against PHP false"))
             });
             if differences.is_empty() {
                 Verdict::same()

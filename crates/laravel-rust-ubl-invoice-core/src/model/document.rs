@@ -171,6 +171,10 @@ impl Invoice {
     }
 
     /// Sets `cbc:TaxCurrencyCode`. PHP equivalent: `Invoice::setTaxCurrencyCode()`.
+    ///
+    /// The generator does not write it, in the port as in PHP: the document currency is
+    /// [`document_currency_code`](Self::document_currency_code), which the generator writes. The
+    /// reader keeps what a document says here, as PHP's reader does.
     #[must_use]
     pub fn with_tax_currency_code(mut self, code: impl Into<String>) -> Self {
         self.tax_currency_code = Some(code.into());

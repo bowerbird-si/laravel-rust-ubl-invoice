@@ -295,7 +295,7 @@ fn validation_rules_match_php_fixtures() {
 fn write_xml_matches_php_fixtures() {
     let fixture = load_fixture("write.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 40);
+    assert_eq!(cases.len(), 46);
     let assets_dir = fixtures_dir().join("assets");
     let case_by_id = |id: &str| {
         cases
@@ -306,6 +306,9 @@ fn write_xml_matches_php_fixtures() {
     let write = |case: &Value| write_case(case["op"].as_str().expect("op"), &case["input"], &assets_dir);
 
     // What PHP writes and the UBL 2.1 schema refuses, or that XML 1.0 forbids: the port refuses it.
+    const PAYMENT_TERMS_IN_USD: &str = "write-payment-terms-amount-usd";
+    const CLASSIFIED_REASON_ONLY: &str = "write-classified-tax-exemption-reason-only";
+
     let refused: &[(&str, &str)] = &[
         (
             "write-character-xml-forbids",
@@ -357,6 +360,19 @@ fn write_xml_matches_php_fixtures() {
             "write-attribute-not-in-schema",
             "cbc:ID has no attribute listID in UBL 2.1",
         ),
+        // A document without a line: the schema requires at least one, and PHP writes it.
+        (
+            "write-invoice-without-lines",
+            "Invoice has no line; the UBL 2.1 schema requires at least one cac:InvoiceLine",
+        ),
+        (
+            "write-credit-note-without-lines",
+            "CreditNote has no line; the UBL 2.1 schema requires at least one cac:CreditNoteLine",
+        ),
+        (
+            "write-debit-note-without-lines",
+            "DebitNote has no line; the UBL 2.1 schema requires at least one cac:DebitNoteLine",
+        ),
     ];
     for (id, message) in refused {
         let case = case_by_id(id);
@@ -370,7 +386,9 @@ fn write_xml_matches_php_fixtures() {
 
     for case in cases {
         let id = case["id"].as_str().expect("case id");
-        if refused.iter().any(|(refused, _)| *refused == id) {
+        if refused.iter().any(|(refused, _)| *refused == id)
+            || matches!(id, PAYMENT_TERMS_IN_USD | CLASSIFIED_REASON_ONLY)
+        {
             continue;
         }
         assert_eq!(
@@ -386,6 +404,38 @@ fn write_xml_matches_php_fixtures() {
             first_difference(php, &actual)
         );
     }
+
+    // The amount of the payment terms carries the currency of the call. PHP writes `EUR` there
+    // whatever the currency, on an invoice whose other amounts are in USD.
+    let case = case_by_id(PAYMENT_TERMS_IN_USD);
+    let php = case["expected"]["xml"].as_str().expect("expected xml");
+    let in_eur = "<cbc:Amount currencyID=\"EUR\">50.00</cbc:Amount>";
+    assert!(php.contains(in_eur), "PHP writes the amount with EUR");
+    let php = php.replace(in_eur, "<cbc:Amount currencyID=\"USD\">50.00</cbc:Amount>");
+    let actual = write(case).unwrap_or_else(|error| panic!("case {PAYMENT_TERMS_IN_USD}: {error}"));
+    assert!(
+        same_xml(&php, &actual),
+        "{PAYMENT_TERMS_IN_USD}: {}",
+        first_difference(&php, &actual)
+    );
+
+    // A classified tax category writes a reason that has no code. PHP leaves the reason out.
+    let case = case_by_id(CLASSIFIED_REASON_ONLY);
+    let php = case["expected"]["xml"].as_str().expect("expected xml");
+    let reason = "<cbc:TaxExemptionReason>Reverse charge</cbc:TaxExemptionReason>";
+    assert!(!php.contains(reason), "PHP leaves the reason out");
+    let actual = write(case).unwrap_or_else(|error| panic!("case {CLASSIFIED_REASON_ONLY}: {error}"));
+    assert!(actual.contains(reason), "the port writes the reason");
+    let without_it = actual
+        .lines()
+        .filter(|line| !line.contains(reason))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        same_xml(php, &without_it),
+        "{CLASSIFIED_REASON_ONLY}: {}",
+        first_difference(php, &without_it)
+    );
 
     // PHP's Peppol example puts the supplier's account ID on the supplier party, where the schema has
     // no place for it, and gives the legal form's language an attribute the schema does not declare.
@@ -440,7 +490,7 @@ fn write_xml_matches_php_fixtures() {
 fn read_xml_matches_php_fixtures() {
     let fixture = load_fixture("read.json");
     let cases = fixture["cases"].as_array().expect("cases array");
-    assert_eq!(cases.len(), 51);
+    assert_eq!(cases.len(), 56);
     let reader = Reader::new();
 
     // What PHP reads and the port refuses: a DOCTYPE, another encoding than UTF-8, more depth than
@@ -459,6 +509,14 @@ fn read_xml_matches_php_fixtures() {
         (
             "read-copy-indicator-yes",
             "XML parse error: cbc:CopyIndicator is not true or false",
+        ),
+        (
+            "read-charge-indicator-yes",
+            "XML parse error: cbc:ChargeIndicator is not true or false",
+        ),
+        (
+            "read-charge-indicator-absent",
+            "XML parse error: cac:AllowanceCharge has no cbc:ChargeIndicator, which the UBL 2.1 schema requires",
         ),
         (
             "read-issue-date-impossible",
@@ -566,6 +624,13 @@ fn read_xml_matches_php_fixtures() {
                 }
                 // Without an issue date in the document, PHP reads the current date and time, which
                 // the fixture generator fixes; the port reads none.
+                // PHP reads a charge only from the text `true`: `1` and ` true ` are allowances there.
+                "read-charge-indicator-one" | "read-charge-indicator-spaces" => {
+                    assert_eq!(
+                        differences,
+                        ["/allowance_charges/0/charge_indicator: port true against PHP false"]
+                    );
+                }
                 "read-issue-date-empty" | "read-issue-date-absent" => {
                     assert_eq!(differences, ["/issue_date: port null against PHP \"2026-01-15\""]);
                 }

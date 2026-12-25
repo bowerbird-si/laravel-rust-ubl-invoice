@@ -378,7 +378,7 @@ impl Generator {
         }
 
         if let Some(payment_terms) = &doc.payment_terms {
-            write_payment_terms(&mut w, payment_terms)?;
+            write_payment_terms(&mut w, payment_terms, currency_id)?;
         }
 
         if kind != DocKind::DebitNote {
@@ -511,10 +511,17 @@ fn php_empty_str(s: &str) -> bool {
 /// Checks what the UBL 2.1 schema requires and PHP writes without: the ID of each document
 /// reference and of the order reference, the line of an address line, the scheme of a party's tax
 /// scheme and of a tax category, the name of an additional item property, and the item of an invoice
-/// or credit note line, and an invoice period or an order line reference on a debit note line. The
-/// schema also has no place for a supplier account ID on the supplier party; the customer party has
-/// it.
+/// line, the first line of every kind of document, and an invoice period or an order
+/// line reference on a debit note line. The schema also has no place for a supplier account ID on the
+/// supplier party; the customer party has it.
 fn check_schema(doc: &Invoice, lines: &[InvoiceLine], kind: DocKind) -> Result<(), UblError> {
+    if lines.is_empty() {
+        return Err(UblError::Validation(format!(
+            "{} has no line; the UBL 2.1 schema requires at least one cac:{}Line",
+            kind.tag_name(),
+            kind.tag_name()
+        )));
+    }
     if doc.accounting_supplier_party.as_ref().is_some_and(|party| {
         party
             .supplier_assigned_account_id
@@ -580,12 +587,9 @@ fn check_schema(doc: &Invoice, lines: &[InvoiceLine], kind: DocKind) -> Result<(
         }
     }
     for line in lines {
-        if kind != DocKind::DebitNote && line.item.is_none() {
-            return Err(UblError::Validation(if kind == DocKind::Invoice {
-                "Missing InvoiceLine Item".to_owned()
-            } else {
-                "Missing CreditNoteLine Item".to_owned()
-            }));
+        // Only cac:InvoiceLine requires its item in the schema.
+        if kind == DocKind::Invoice && line.item.is_none() {
+            return Err(UblError::Validation("Missing InvoiceLine Item".to_owned()));
         }
         if kind == DocKind::DebitNote {
             // PHP's DebitNoteLine is its InvoiceLine, so it writes both.
@@ -1081,7 +1085,7 @@ fn write_payment_mandate(w: &mut XmlWriter, pm: &PaymentMandate) {
     w.close_element("cac:PaymentMandate");
 }
 
-fn write_payment_terms(w: &mut XmlWriter, pt: &PaymentTerms) -> Result<(), UblError> {
+fn write_payment_terms(w: &mut XmlWriter, pt: &PaymentTerms, currency_id: &str) -> Result<(), UblError> {
     if pt.note.is_none()
         && pt.settlement_discount_percent.is_none()
         && pt.amount.is_none()
@@ -1099,7 +1103,8 @@ fn write_payment_terms(w: &mut XmlWriter, pt: &PaymentTerms) -> Result<(), UblEr
     }
     if let Some(amount) = &pt.amount {
         let formatted = NumberFormatter::format_default(amount, Some(2));
-        w.text_element("cbc:Amount", &[("currencyID", "EUR")], &formatted);
+        // The currency of the document. PHP writes `EUR` whatever currency it was given.
+        w.text_element("cbc:Amount", &[("currencyID", currency_id)], &formatted);
     }
     if let Some(period) = &pt.settlement_period {
         write_settlement_period(w, period)?;
@@ -1211,9 +1216,13 @@ fn write_classified_tax_category(w: &mut XmlWriter, tc: &ClassifiedTaxCategory) 
         let formatted = NumberFormatter::format_default(pct, Some(2));
         w.text_element("cbc:Percent", &[], &formatted);
     }
+    // Each one when it is set. PHP writes the reason only together with a code, and as an empty
+    // element when there is a code and no reason.
     if let Some(code) = &tc.tax_exemption_reason_code {
         w.text_element("cbc:TaxExemptionReasonCode", &[], code);
-        w.optional_text_element("cbc:TaxExemptionReason", &[], tc.tax_exemption_reason.as_deref());
+    }
+    if let Some(reason) = &tc.tax_exemption_reason {
+        w.text_element("cbc:TaxExemptionReason", &[], reason);
     }
     match &tc.tax_scheme {
         Some(ts) => write_tax_scheme(w, ts),
