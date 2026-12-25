@@ -110,6 +110,10 @@ foreach (glob($outDir . '/*.json') ?: [] as $oldJson) {
 
 // Process in fixed order so write cases run before read cases that reference them.
 $groupOrder = ['codelists', 'number_formatter', 'decimal', 'validation', 'write', 'read'];
+
+// The groups that hold no behaviour of the PHP package but a reference model the two ports share,
+// written with PHP's strings and integers: design vectors in the sense of the kit's parity contract.
+$designGroups = ['decimal'];
 $generatedWriteXml = [];
 $manifestFiles = [];
 $totalCases = 0;
@@ -151,7 +155,9 @@ foreach ($groupOrder as $group) {
     file_put_contents($outDir . '/' . $group . '.json', $json);
 
     $manifestFiles[$group . '.json'] = count($outCases);
-    $totalCases += count($outCases);
+    if (!in_array($group, $designGroups, true)) {
+        $totalCases += count($outCases);
+    }
 }
 
 ksort($manifestFiles);
@@ -159,6 +165,7 @@ $manifest = [
     'format_version' => 1,
     'generated_by' => $generatedBy,
     'assets' => ['sample-synthetic.pdf'],
+    'design' => $designGroups,
     'files' => $manifestFiles,
     'total_cases' => $totalCases,
 ];

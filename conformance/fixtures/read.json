@@ -2055,7 +2055,7 @@
             "expected": {
                 "status": "error",
                 "exception": "TypeError",
-                "message": "dumpDocument(): Argument #1 ($doc) must be of type NumNum\\UBL\\Invoice, array given, called in /work/conformance/php/generate.php on line 1638"
+                "message": "dumpDocument(): Argument #1 ($doc) must be of type NumNum\\UBL\\Invoice, array given, called in /work/conformance/php/generate.php on line 1645"
             },
             "notes": "A root element in lower case."
         },
@@ -2069,7 +2069,7 @@
             "expected": {
                 "status": "error",
                 "exception": "TypeError",
-                "message": "dumpDocument(): Argument #1 ($doc) must be of type NumNum\\UBL\\Invoice, array given, called in /work/conformance/php/generate.php on line 1638"
+                "message": "dumpDocument(): Argument #1 ($doc) must be of type NumNum\\UBL\\Invoice, array given, called in /work/conformance/php/generate.php on line 1645"
             },
             "notes": "A root element that is no document of this package."
         },

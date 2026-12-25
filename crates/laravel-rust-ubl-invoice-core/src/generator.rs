@@ -282,8 +282,10 @@ impl Generator {
             w.text_element("cbc:AccountingCostCode", &[], cost_code);
         }
 
+        // PHP compares with `!= null`, which an empty string passes as equal: it leaves that one out.
         if kind != DocKind::DebitNote
             && let Some(buyer_ref) = &doc.buyer_reference
+            && !buyer_ref.is_empty()
         {
             w.text_element("cbc:BuyerReference", &[], buyer_ref);
         }

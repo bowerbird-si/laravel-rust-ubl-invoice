@@ -235,7 +235,6 @@ pub fn same_xml(php: &str, port: &str) -> bool {
 ///   PHP writes the element of the payee's account, which the schema has no place for.
 /// - On a credit note line and a debit note line the tax total comes before the allowances and
 ///   charges in the schema and in the port; PHP writes the order of an invoice line.
-/// - PHP leaves `cbc:BuyerReference` out when it is empty; the port writes the empty element.
 /// - `cbc:DurationMeasure` of a settlement period holds the days between the two dates in the port,
 ///   and the days left after whole months of PHP's interval in PHP.
 ///
@@ -246,22 +245,12 @@ pub fn residual_differences(php: &str, port: &str) -> Vec<(String, String)> {
     let php = rename_mandate_account(&php);
     let php = move_line_tax_total_up(&php);
     let php = root_children_by_tag(&php);
-    let port = drop_port_buyer_reference(&php, root_children_by_tag(port));
+    let port = root_children_by_tag(port);
     php.into_iter()
         .zip(port.into_iter().chain(std::iter::repeat(String::new())))
         .filter(|(php, port)| {
             php != port && !(php.contains("<cbc:DurationMeasure") && port.contains("<cbc:DurationMeasure"))
         })
-        .collect()
-}
-
-/// The port's lines without the empty `cbc:BuyerReference` that PHP leaves out.
-fn drop_port_buyer_reference(php: &[String], port: Vec<String>) -> Vec<String> {
-    if php.iter().any(|line| line.starts_with(" <cbc:BuyerReference")) {
-        return port;
-    }
-    port.into_iter()
-        .filter(|line| line != " <cbc:BuyerReference></cbc:BuyerReference>")
         .collect()
 }
 

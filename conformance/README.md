@@ -7,6 +7,7 @@ compare their output with those fixtures.
 ```text
 conformance/
 ├── cases/       inputs, one case per call or scenario, each with a stable id
+│                (`decimal.json` holds the cases of the Decimal reference model)
 ├── php/         the Composer project that pins num-num/ubl-invoice v2.4.1
 ├── fixtures/    PHP's output, generated and committed, with provenance
 └── generate.sh  the regeneration command named in parity.toml
@@ -15,8 +16,13 @@ conformance/
 ## Case counting rule
 
 `[fixtures] count` in `parity.toml` equals `total_cases` in `conformance/fixtures/manifest.json`:
-the sum of entries in the `cases` arrays across all group fixture files (`codelists.json`,
-`number_formatter.json`, `validation.json`, `write.json`, `read.json`).
+the sum of the entries in the `cases` arrays across the group fixture files that hold the
+behaviour of the PHP package (`codelists.json`, `number_formatter.json`, `validation.json`,
+`write.json`, `read.json`).
+
+`decimal.json` is not among them: the manifest names it under `design`. It holds no behaviour of
+the package but a reference model for exact decimals, written with PHP's strings and integers,
+which the Rust and the Go port check their `Decimal` against.
 
 ## Regeneration
 
