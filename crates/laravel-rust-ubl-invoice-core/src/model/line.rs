@@ -2,6 +2,7 @@
 //!
 //! Ported from `num-num/ubl-invoice` v2.4.1 (MIT).
 
+use crate::Decimal;
 use crate::codelists::UnitCode;
 use crate::model::{AllowanceCharge, InvoicePeriod, Item, OrderLineReference, Price, TaxTotal};
 
@@ -13,8 +14,8 @@ use crate::model::{AllowanceCharge, InvoicePeriod, Item, OrderLineReference, Pri
 #[derive(Clone, Debug, PartialEq)]
 pub struct InvoiceLine {
     pub(crate) id: Option<String>,
-    pub(crate) invoiced_quantity: Option<f64>,
-    pub(crate) line_extension_amount: Option<f64>,
+    pub(crate) invoiced_quantity: Option<Decimal>,
+    pub(crate) line_extension_amount: Option<Decimal>,
     pub(crate) unit_code: Option<String>,
     pub(crate) unit_code_list_id: Option<String>,
     pub(crate) tax_total: Option<TaxTotal>,
@@ -65,15 +66,15 @@ impl InvoiceLine {
 
     /// Sets `cbc:InvoicedQuantity`. PHP equivalent: `InvoiceLine::setInvoicedQuantity()`.
     #[must_use]
-    pub fn with_invoiced_quantity(mut self, quantity: f64) -> Self {
-        self.invoiced_quantity = Some(quantity);
+    pub fn with_invoiced_quantity(mut self, quantity: impl Into<Decimal>) -> Self {
+        self.invoiced_quantity = Some(quantity.into());
         self
     }
 
     /// Sets `cbc:LineExtensionAmount`. PHP equivalent: `InvoiceLine::setLineExtensionAmount()`.
     #[must_use]
-    pub fn with_line_extension_amount(mut self, amount: f64) -> Self {
-        self.line_extension_amount = Some(amount);
+    pub fn with_line_extension_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.line_extension_amount = Some(amount.into());
         self
     }
 
@@ -175,16 +176,16 @@ impl InvoiceLine {
 
     /// Returns `cbc:InvoicedQuantity`. PHP equivalent: `InvoiceLine::getInvoicedQuantity()`.
     #[must_use]
-    pub fn invoiced_quantity(&self) -> Option<f64> {
-        self.invoiced_quantity
+    pub fn invoiced_quantity(&self) -> Option<&Decimal> {
+        self.invoiced_quantity.as_ref()
     }
 
     /// Returns `cbc:LineExtensionAmount`.
     ///
     /// PHP equivalent: `InvoiceLine::getLineExtensionAmount()`.
     #[must_use]
-    pub fn line_extension_amount(&self) -> Option<f64> {
-        self.line_extension_amount
+    pub fn line_extension_amount(&self) -> Option<&Decimal> {
+        self.line_extension_amount.as_ref()
     }
 
     /// Returns `unitCode`. PHP equivalent: `InvoiceLine::getUnitCode()`.
@@ -292,14 +293,14 @@ impl CreditNoteLine {
 
     /// Sets `cbc:CreditedQuantity`. PHP equivalent: `CreditNoteLine::setCreditedQuantity()`.
     #[must_use]
-    pub fn with_credited_quantity(mut self, quantity: f64) -> Self {
+    pub fn with_credited_quantity(mut self, quantity: impl Into<Decimal>) -> Self {
         self.inner = self.inner.with_invoiced_quantity(quantity);
         self
     }
 
     /// Sets `cbc:LineExtensionAmount`. PHP equivalent: `CreditNoteLine::setLineExtensionAmount()`.
     #[must_use]
-    pub fn with_line_extension_amount(mut self, amount: f64) -> Self {
+    pub fn with_line_extension_amount(mut self, amount: impl Into<Decimal>) -> Self {
         self.inner = self.inner.with_line_extension_amount(amount);
         self
     }
@@ -383,7 +384,7 @@ impl CreditNoteLine {
 
     /// Returns `cbc:CreditedQuantity`. PHP equivalent: `CreditNoteLine::getCreditedQuantity()`.
     #[must_use]
-    pub fn credited_quantity(&self) -> Option<f64> {
+    pub fn credited_quantity(&self) -> Option<&Decimal> {
         self.inner.invoiced_quantity()
     }
 
@@ -395,7 +396,7 @@ impl CreditNoteLine {
 
     /// Returns `cbc:LineExtensionAmount`.
     #[must_use]
-    pub fn line_extension_amount(&self) -> Option<f64> {
+    pub fn line_extension_amount(&self) -> Option<&Decimal> {
         self.inner.line_extension_amount()
     }
 
@@ -460,14 +461,14 @@ impl DebitNoteLine {
 
     /// Sets `cbc:DebitedQuantity`. PHP equivalent: `DebitNoteLine::setDebitedQuantity()`.
     #[must_use]
-    pub fn with_debited_quantity(mut self, quantity: f64) -> Self {
+    pub fn with_debited_quantity(mut self, quantity: impl Into<Decimal>) -> Self {
         self.inner = self.inner.with_invoiced_quantity(quantity);
         self
     }
 
     /// Sets `cbc:LineExtensionAmount`. PHP equivalent: `DebitNoteLine::setLineExtensionAmount()`.
     #[must_use]
-    pub fn with_line_extension_amount(mut self, amount: f64) -> Self {
+    pub fn with_line_extension_amount(mut self, amount: impl Into<Decimal>) -> Self {
         self.inner = self.inner.with_line_extension_amount(amount);
         self
     }
@@ -551,7 +552,7 @@ impl DebitNoteLine {
 
     /// Returns `cbc:DebitedQuantity`. PHP equivalent: `DebitNoteLine::getDebitedQuantity()`.
     #[must_use]
-    pub fn debited_quantity(&self) -> Option<f64> {
+    pub fn debited_quantity(&self) -> Option<&Decimal> {
         self.inner.invoiced_quantity()
     }
 
@@ -563,7 +564,7 @@ impl DebitNoteLine {
 
     /// Returns `cbc:LineExtensionAmount`.
     #[must_use]
-    pub fn line_extension_amount(&self) -> Option<f64> {
+    pub fn line_extension_amount(&self) -> Option<&Decimal> {
         self.inner.line_extension_amount()
     }
 

@@ -17,7 +17,7 @@ use crate::model::{
     SettlementPeriod, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal, UblDocument,
 };
 use crate::xml_writer::{is_name_char, is_name_start_char};
-use crate::{LimitKind, Schema, UblDate, UblError, UblTime};
+use crate::{Decimal, LimitKind, Schema, UblDate, UblError, UblTime};
 
 /// Default maximum raw XML input size (10 MiB).
 pub const DEFAULT_MAX_XML_BYTES: usize = 10 * 1024 * 1024;
@@ -681,23 +681,16 @@ fn time_field(node: &XmlNode, tag: &'static str) -> Result<Option<UblTime>, UblE
         .transpose()
 }
 
-/// Reads `cbc:$tag` of `node` as a decimal. Text that is not a decimal number, and values that are not
-/// finite, are errors where PHP's `floatval` reads a prefix or zero; an error names the element only.
-fn number_field(node: &XmlNode, tag: &'static str) -> Result<Option<f64>, UblError> {
+/// Reads `cbc:$tag` of `node` as an exact decimal. Text that is not a decimal number is an error where
+/// PHP's `floatval` reads the start of it or zero; an error names the element only.
+fn number_field(node: &XmlNode, tag: &'static str) -> Result<Option<Decimal>, UblError> {
     node.child_text(Schema::CBC_NS, tag)
         .map(|text| number_value(text, tag))
         .transpose()
 }
 
-fn number_value(text: &str, tag: &str) -> Result<f64, UblError> {
-    let parsed: f64 = text
-        .trim()
-        .parse()
-        .map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a decimal number")))?;
-    if !parsed.is_finite() {
-        return Err(UblError::XmlParse(format!("cbc:{tag} is not a finite number")));
-    }
-    Ok(parsed)
+fn number_value(text: &str, tag: &str) -> Result<Decimal, UblError> {
+    Decimal::parse(text).map_err(|_| UblError::XmlParse(format!("cbc:{tag} is not a decimal number")))
 }
 
 /// Reads `cbc:$tag` of `node` as a whole number. Other text is an error where PHP's `(int)` reads a
@@ -1272,16 +1265,16 @@ fn parse_tax_sub_total(node: &XmlNode) -> Result<TaxSubTotal, UblError> {
 }
 
 fn parse_legal_monetary_total(node: &XmlNode) -> Result<LegalMonetaryTotal, UblError> {
-    let opt_f64 = |tag: &'static str| number_field(node, tag);
+    let opt_decimal = |tag: &'static str| number_field(node, tag);
     Ok(LegalMonetaryTotal {
-        line_extension_amount: opt_f64("LineExtensionAmount")?,
-        tax_exclusive_amount: opt_f64("TaxExclusiveAmount")?,
-        tax_inclusive_amount: opt_f64("TaxInclusiveAmount")?,
-        allowance_total_amount: opt_f64("AllowanceTotalAmount")?,
-        charge_total_amount: opt_f64("ChargeTotalAmount")?,
-        prepaid_amount: opt_f64("PrepaidAmount")?,
-        payable_rounding_amount: opt_f64("PayableRoundingAmount")?,
-        payable_amount: opt_f64("PayableAmount")?,
+        line_extension_amount: opt_decimal("LineExtensionAmount")?,
+        tax_exclusive_amount: opt_decimal("TaxExclusiveAmount")?,
+        tax_inclusive_amount: opt_decimal("TaxInclusiveAmount")?,
+        allowance_total_amount: opt_decimal("AllowanceTotalAmount")?,
+        charge_total_amount: opt_decimal("ChargeTotalAmount")?,
+        prepaid_amount: opt_decimal("PrepaidAmount")?,
+        payable_rounding_amount: opt_decimal("PayableRoundingAmount")?,
+        payable_amount: opt_decimal("PayableAmount")?,
     })
 }
 
@@ -1291,8 +1284,19 @@ fn parse_line(node: &XmlNode, qty_tag: &str) -> Result<InvoiceLine, UblError> {
         Some(el) => Some(number_value(&el.text, qty_tag)?),
         None => None,
     };
-    let unit_code = qty_el.and_then(|el| el.attr("unitCode")).map(str::to_owned);
-    let unit_code_list_id = qty_el.and_then(|el| el.attr("unitCodeListID")).map(str::to_owned);
+    // PHP reads the unit from a `cbc:UnitCode` child of the quantity, where UBL 2.1 has the attributes.
+    let unit_code = qty_el
+        .and_then(|el| {
+            el.attr("unitCode")
+                .or_else(|| el.child_text(Schema::CBC_NS, "UnitCode"))
+        })
+        .map(str::to_owned);
+    let unit_code_list_id = qty_el
+        .and_then(|el| {
+            el.attr("unitCodeListID")
+                .or_else(|| el.child_text(Schema::CBC_NS, "UnitCodeListID"))
+        })
+        .map(str::to_owned);
     let line_extension_amount = number_field(node, "LineExtensionAmount")?;
     let invoice_period = match node.child(Schema::CAC_NS, "InvoicePeriod") {
         Some(el) => Some(parse_invoice_period(el)?),

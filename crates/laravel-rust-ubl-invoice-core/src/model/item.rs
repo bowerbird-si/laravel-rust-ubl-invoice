@@ -4,6 +4,7 @@
 
 use std::fmt;
 
+use crate::Decimal;
 use crate::codelists::UnitCode;
 use crate::model::{ClassifiedTaxCategory, Country, TaxCategory};
 
@@ -75,9 +76,9 @@ pub struct AllowanceCharge {
     pub(crate) charge_indicator: bool,
     pub(crate) allowance_charge_reason_code: Option<ReasonCode>,
     pub(crate) allowance_charge_reason: Option<String>,
-    pub(crate) multiplier_factor_numeric: Option<f64>,
-    pub(crate) base_amount: Option<f64>,
-    pub(crate) amount: Option<f64>,
+    pub(crate) multiplier_factor_numeric: Option<Decimal>,
+    pub(crate) base_amount: Option<Decimal>,
+    pub(crate) amount: Option<Decimal>,
     pub(crate) tax_category: Option<TaxCategory>,
 }
 
@@ -119,22 +120,22 @@ impl AllowanceCharge {
     ///
     /// PHP equivalent: `AllowanceCharge::setMultiplierFactorNumeric()`.
     #[must_use]
-    pub fn with_multiplier_factor_numeric(mut self, factor: f64) -> Self {
-        self.multiplier_factor_numeric = Some(factor);
+    pub fn with_multiplier_factor_numeric(mut self, factor: impl Into<Decimal>) -> Self {
+        self.multiplier_factor_numeric = Some(factor.into());
         self
     }
 
     /// Sets `cbc:BaseAmount`. PHP equivalent: `AllowanceCharge::setBaseAmount()`.
     #[must_use]
-    pub fn with_base_amount(mut self, base_amount: f64) -> Self {
-        self.base_amount = Some(base_amount);
+    pub fn with_base_amount(mut self, base_amount: impl Into<Decimal>) -> Self {
+        self.base_amount = Some(base_amount.into());
         self
     }
 
     /// Sets `cbc:Amount`. PHP equivalent: `AllowanceCharge::setAmount()`.
     #[must_use]
-    pub fn with_amount(mut self, amount: f64) -> Self {
-        self.amount = Some(amount);
+    pub fn with_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.amount = Some(amount.into());
         self
     }
 
@@ -171,20 +172,20 @@ impl AllowanceCharge {
     ///
     /// PHP equivalent: `AllowanceCharge::getMultiplierFactorNumeric()`.
     #[must_use]
-    pub fn multiplier_factor_numeric(&self) -> Option<f64> {
-        self.multiplier_factor_numeric
+    pub fn multiplier_factor_numeric(&self) -> Option<&Decimal> {
+        self.multiplier_factor_numeric.as_ref()
     }
 
     /// Returns `cbc:BaseAmount`. PHP equivalent: `AllowanceCharge::getBaseAmount()`.
     #[must_use]
-    pub fn base_amount(&self) -> Option<f64> {
-        self.base_amount
+    pub fn base_amount(&self) -> Option<&Decimal> {
+        self.base_amount.as_ref()
     }
 
     /// Returns `cbc:Amount`. PHP equivalent: `AllowanceCharge::getAmount()`.
     #[must_use]
-    pub fn amount(&self) -> Option<f64> {
-        self.amount
+    pub fn amount(&self) -> Option<&Decimal> {
+        self.amount.as_ref()
     }
 
     /// Returns `cac:TaxCategory`. PHP equivalent: `AllowanceCharge::getTaxCategory()`.
@@ -502,8 +503,8 @@ impl Item {
 /// PHP equivalent: `NumNum\UBL\Price`.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Price {
-    pub(crate) price_amount: Option<f64>,
-    pub(crate) base_quantity: Option<f64>,
+    pub(crate) price_amount: Option<Decimal>,
+    pub(crate) base_quantity: Option<Decimal>,
     pub(crate) unit_code: Option<String>,
     pub(crate) unit_code_list_id: Option<String>,
     pub(crate) allowance_charge: Option<AllowanceCharge>,
@@ -530,15 +531,15 @@ impl Price {
 
     /// Sets `cbc:PriceAmount`. PHP equivalent: `Price::setPriceAmount()`.
     #[must_use]
-    pub fn with_price_amount(mut self, amount: f64) -> Self {
-        self.price_amount = Some(amount);
+    pub fn with_price_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.price_amount = Some(amount.into());
         self
     }
 
     /// Sets `cbc:BaseQuantity`. PHP equivalent: `Price::setBaseQuantity()`.
     #[must_use]
-    pub fn with_base_quantity(mut self, quantity: f64) -> Self {
-        self.base_quantity = Some(quantity);
+    pub fn with_base_quantity(mut self, quantity: impl Into<Decimal>) -> Self {
+        self.base_quantity = Some(quantity.into());
         self
     }
 
@@ -567,14 +568,14 @@ impl Price {
 
     /// Returns `cbc:PriceAmount`. PHP equivalent: `Price::getPriceAmount()`.
     #[must_use]
-    pub fn price_amount(&self) -> Option<f64> {
-        self.price_amount
+    pub fn price_amount(&self) -> Option<&Decimal> {
+        self.price_amount.as_ref()
     }
 
     /// Returns `cbc:BaseQuantity`. PHP equivalent: `Price::getBaseQuantity()`.
     #[must_use]
-    pub fn base_quantity(&self) -> Option<f64> {
-        self.base_quantity
+    pub fn base_quantity(&self) -> Option<&Decimal> {
+        self.base_quantity.as_ref()
     }
 
     /// Returns `unitCode`. PHP equivalent: `Price::getUnitCode()`.

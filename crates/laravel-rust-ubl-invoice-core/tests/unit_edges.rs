@@ -20,14 +20,14 @@ fn minimal_invoice(id: &str) -> Invoice {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(100.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(100))
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
-                .with_line_extension_amount(100.0)
+                .with_invoiced_quantity(1)
+                .with_line_extension_amount(100)
                 .with_item(Item::new().with_name("Service"))
-                .with_price(Price::new().with_price_amount(100.0)),
+                .with_price(Price::new().with_price_amount(100)),
         ])
 }
 
@@ -63,14 +63,14 @@ fn typed_reader_methods_enforce_document_kind() {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10))
         .with_credit_note_lines(vec![
             CreditNoteLine::new()
                 .with_id("1")
-                .with_credited_quantity(1.0)
-                .with_line_extension_amount(10.0)
+                .with_credited_quantity(1)
+                .with_line_extension_amount(10)
                 .with_item(Item::new().with_name("Item"))
-                .with_price(Price::new().with_price_amount(10.0)),
+                .with_price(Price::new().with_price_amount(10)),
         ]);
     let cn_xml = Generator::credit_note(&cn, "EUR").unwrap();
 
@@ -83,14 +83,14 @@ fn typed_reader_methods_enforce_document_kind() {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10))
         .with_debit_note_lines(vec![
             DebitNoteLine::new()
                 .with_id("1")
-                .with_debited_quantity(1.0)
-                .with_line_extension_amount(10.0)
+                .with_debited_quantity(1)
+                .with_line_extension_amount(10)
                 .with_item(Item::new().with_name("Item"))
-                .with_price(Price::new().with_price_amount(10.0)),
+                .with_price(Price::new().with_price_amount(10)),
         ]);
     let dn_xml = Generator::debit_note(&dn, "EUR").unwrap();
 
@@ -130,16 +130,16 @@ fn typed_reader_methods_enforce_document_kind() {
 
 #[test]
 fn tax_category_auto_derives_standard_and_zero_ids() {
-    let tc_std = TaxCategory::new().with_percent(21.0);
+    let tc_std = TaxCategory::new().with_percent(21);
     assert_eq!(tc_std.id(), Some("S"));
-    let tc_zero = TaxCategory::new().with_percent(0.0);
+    let tc_zero = TaxCategory::new().with_percent(0);
     assert_eq!(tc_zero.id(), Some("Z"));
-    let tc_zero_id = TaxCategory::new().with_id("0").with_percent(6.0);
+    let tc_zero_id = TaxCategory::new().with_id("0").with_percent(6);
     assert_eq!(tc_zero_id.id(), Some("S"));
 
-    let ctc_std = ClassifiedTaxCategory::new().with_percent(12.0);
+    let ctc_std = ClassifiedTaxCategory::new().with_percent(12);
     assert_eq!(ctc_std.id(), Some("S"));
-    let ctc_zero = ClassifiedTaxCategory::new().with_percent(0.0);
+    let ctc_zero = ClassifiedTaxCategory::new().with_percent(0);
     assert_eq!(ctc_zero.id(), Some("Z"));
 }
 

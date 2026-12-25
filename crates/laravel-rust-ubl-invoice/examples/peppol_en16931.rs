@@ -93,43 +93,43 @@ fn main() -> Result<(), UblError> {
         .with_payment_means(vec![payment])
         .with_payment_terms(PaymentTerms::new().with_note("Net 30 days"))
         .with_tax_total(
-            TaxTotal::new().with_tax_amount(42.0).add_tax_sub_total(
+            TaxTotal::new().with_tax_amount(42).add_tax_sub_total(
                 TaxSubTotal::new()
-                    .with_taxable_amount(200.0)
-                    .with_tax_amount(42.0)
+                    .with_taxable_amount(200)
+                    .with_tax_amount(42)
                     .with_tax_category(
                         TaxCategory::new()
                             .with_id(UNCL5305::STANDARD_RATE)
                             .with_id_attributes(Vec::new())
-                            .with_percent(21.0)
+                            .with_percent(21)
                             .with_tax_scheme(vat.clone()),
                     ),
             ),
         )
         .with_legal_monetary_total(
             LegalMonetaryTotal::new()
-                .with_line_extension_amount(200.0)
-                .with_tax_exclusive_amount(200.0)
-                .with_tax_inclusive_amount(242.0)
-                .with_payable_amount(242.0),
+                .with_line_extension_amount(200)
+                .with_tax_exclusive_amount(200)
+                .with_tax_inclusive_amount(242)
+                .with_payable_amount(242),
         )
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(2.0)
+                .with_invoiced_quantity(2)
                 .with_unit_code(UnitCode::HOUR)
-                .with_line_extension_amount(200.0)
+                .with_line_extension_amount(200)
                 .with_item(
                     Item::new()
                         .with_name("Advisory hours")
                         .with_classified_tax_category(
                             ClassifiedTaxCategory::new()
                                 .with_id(UNCL5305::STANDARD_RATE)
-                                .with_percent(21.0)
+                                .with_percent(21)
                                 .with_tax_scheme(vat),
                         ),
                 )
-                .with_price(Price::new().with_price_amount(100.0)),
+                .with_price(Price::new().with_price_amount(100)),
         ]);
 
     let xml = Generator::invoice(&invoice, "EUR")?;

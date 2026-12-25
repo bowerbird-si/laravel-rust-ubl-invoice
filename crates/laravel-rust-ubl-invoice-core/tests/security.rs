@@ -1,9 +1,9 @@
 //! Security and resource-bound tests for untrusted XML parsing and generation.
 
 use laravel_rust_ubl_invoice_core::{
-    AccountingParty, AdditionalDocumentReference, Attachment, Generator, GeneratorConfig, Invoice,
-    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, NumberFormatter, Party, Price, Reader, ReaderLimits,
-    UblDate, UblError, base64,
+    AccountingParty, AdditionalDocumentReference, Attachment, Decimal, Generator, GeneratorConfig, Invoice,
+    InvoiceLine, Item, LegalMonetaryTotal, LimitKind, Party, Price, Reader, ReaderLimits, UblDate, UblError,
+    base64,
 };
 
 #[test]
@@ -180,19 +180,30 @@ fn rejects_invalid_utf8_and_unsupported_root() {
 }
 
 #[test]
-fn rejects_non_finite_numbers_during_generation_and_formatting() {
-    assert!(matches!(
-        NumberFormatter::format_default(f64::NAN, Some(2)),
-        Err(UblError::InvalidNumber)
-    ));
-    assert!(matches!(
-        NumberFormatter::format_default(f64::INFINITY, None),
-        Err(UblError::InvalidNumber)
-    ));
-    assert!(matches!(
-        NumberFormatter::format_default(f64::NEG_INFINITY, Some(2)),
-        Err(UblError::InvalidNumber)
-    ));
+fn refuses_non_finite_floats_and_text_that_is_not_a_decimal() {
+    for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert!(matches!(Decimal::from_f64(value), Err(UblError::InvalidNumber)));
+    }
+    for text in ["INF", "1e5", "12.50secret", ""] {
+        let err = Decimal::parse(text).expect_err("not a decimal");
+        assert!(matches!(err, UblError::InvalidDecimal));
+        assert!(!err.to_string().contains("secret"), "an error repeats the text");
+    }
+    // An amount in a document that is not a decimal is refused, and the error names the element only.
+    let err = Reader::new()
+        .parse(
+            "<Invoice xmlns=\"urn:oasis:names:specification:ubl:schema:xsd:Invoice-2\"\
+             xmlns:cbc=\"urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2\">\
+             <cbc:ID>INV-1</cbc:ID>\
+             <cac:LegalMonetaryTotal xmlns:cac=\"urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2\">\
+             <cbc:PayableAmount>12.50secret</cbc:PayableAmount>\
+             </cac:LegalMonetaryTotal></Invoice>",
+        )
+        .expect_err("not a decimal");
+    assert_eq!(
+        err.to_string(),
+        "XML parse error: cbc:PayableAmount is not a decimal number"
+    );
 }
 
 #[test]
@@ -214,14 +225,14 @@ fn generator_can_disable_and_bound_file_attachments() {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10))
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
-                .with_line_extension_amount(10.0)
+                .with_invoiced_quantity(1)
+                .with_line_extension_amount(10)
                 .with_item(Item::new().with_name("Service"))
-                .with_price(Price::new().with_price_amount(10.0)),
+                .with_price(Price::new().with_price_amount(10)),
         ]);
 
     let disabled = Generator::with_config(GeneratorConfig::new().with_allow_file_attachments(false));

@@ -4,7 +4,7 @@
 //! Ported from `num-num/ubl-invoice` v2.4.1 (MIT).
 
 use crate::codelists::UNCL4461;
-use crate::{UblDate, UblError};
+use crate::{Decimal, UblDate, UblError};
 
 /// Financial institution branch / BIC (`cac:FinancialInstitutionBranch`).
 ///
@@ -375,8 +375,8 @@ impl SettlementPeriod {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PaymentTerms {
     pub(crate) note: Option<String>,
-    pub(crate) settlement_discount_percent: Option<f64>,
-    pub(crate) amount: Option<f64>,
+    pub(crate) settlement_discount_percent: Option<Decimal>,
+    pub(crate) amount: Option<Decimal>,
     pub(crate) settlement_period: Option<SettlementPeriod>,
 }
 
@@ -398,15 +398,15 @@ impl PaymentTerms {
     ///
     /// PHP equivalent: `PaymentTerms::setSettlementDiscountPercent()`.
     #[must_use]
-    pub fn with_settlement_discount_percent(mut self, percent: f64) -> Self {
-        self.settlement_discount_percent = Some(percent);
+    pub fn with_settlement_discount_percent(mut self, percent: impl Into<Decimal>) -> Self {
+        self.settlement_discount_percent = Some(percent.into());
         self
     }
 
     /// Sets `cbc:Amount`. PHP equivalent: `PaymentTerms::setAmount()`.
     #[must_use]
-    pub fn with_amount(mut self, amount: f64) -> Self {
-        self.amount = Some(amount);
+    pub fn with_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.amount = Some(amount.into());
         self
     }
 
@@ -427,14 +427,14 @@ impl PaymentTerms {
     ///
     /// PHP equivalent: `PaymentTerms::getSettlementDiscountPercent()`.
     #[must_use]
-    pub fn settlement_discount_percent(&self) -> Option<f64> {
-        self.settlement_discount_percent
+    pub fn settlement_discount_percent(&self) -> Option<&Decimal> {
+        self.settlement_discount_percent.as_ref()
     }
 
     /// Returns `cbc:Amount`. PHP equivalent: `PaymentTerms::getAmount()`.
     #[must_use]
-    pub fn amount(&self) -> Option<f64> {
-        self.amount
+    pub fn amount(&self) -> Option<&Decimal> {
+        self.amount.as_ref()
     }
 
     /// Returns `cac:SettlementPeriod`. PHP equivalent: `PaymentTerms::getSettlementPeriod()`.

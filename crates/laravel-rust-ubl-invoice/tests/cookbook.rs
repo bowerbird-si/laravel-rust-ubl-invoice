@@ -73,43 +73,43 @@ fn recipe_1_peppol_invoice_with_inline_pdf() -> Result<(), UblError> {
         .with_accounting_customer_party(customer)
         .with_payment_means(vec![payment])
         .with_tax_total(
-            TaxTotal::new().with_tax_amount(21.0).add_tax_sub_total(
+            TaxTotal::new().with_tax_amount(21).add_tax_sub_total(
                 TaxSubTotal::new()
-                    .with_taxable_amount(100.0)
-                    .with_tax_amount(21.0)
+                    .with_taxable_amount(100)
+                    .with_tax_amount(21)
                     .with_tax_category(
                         TaxCategory::new()
                             .with_id(UNCL5305::STANDARD_RATE)
                             .with_id_attributes(Vec::new())
-                            .with_percent(21.0)
+                            .with_percent(21)
                             .with_tax_scheme(vat.clone()),
                     ),
             ),
         )
         .with_legal_monetary_total(
             LegalMonetaryTotal::new()
-                .with_line_extension_amount(100.0)
-                .with_tax_exclusive_amount(100.0)
-                .with_tax_inclusive_amount(121.0)
-                .with_payable_amount(121.0),
+                .with_line_extension_amount(100)
+                .with_tax_exclusive_amount(100)
+                .with_tax_inclusive_amount(121)
+                .with_payable_amount(121),
         )
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
+                .with_invoiced_quantity(1)
                 .with_unit_code(UnitCode::UNIT)
-                .with_line_extension_amount(100.0)
+                .with_line_extension_amount(100)
                 .with_item(
                     Item::new()
                         .with_name("Platform subscription")
                         .with_classified_tax_category(
                             ClassifiedTaxCategory::new()
                                 .with_id(UNCL5305::STANDARD_RATE)
-                                .with_percent(21.0)
+                                .with_percent(21)
                                 .with_tax_scheme(vat),
                         ),
                 )
-                .with_price(Price::new().with_price_amount(100.0)),
+                .with_price(Price::new().with_price_amount(100)),
         ]);
 
     let xml = Generator::invoice(&invoice, "EUR")?;
@@ -143,33 +143,33 @@ fn recipe_2_credit_note_with_billing_reference() -> Result<(), UblError> {
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
         .with_tax_total(
-            TaxTotal::new().with_tax_amount(21.0).add_tax_sub_total(
+            TaxTotal::new().with_tax_amount(21).add_tax_sub_total(
                 TaxSubTotal::new()
-                    .with_taxable_amount(100.0)
-                    .with_tax_amount(21.0)
+                    .with_taxable_amount(100)
+                    .with_tax_amount(21)
                     .with_tax_category(
                         TaxCategory::new()
                             .with_id(UNCL5305::STANDARD_RATE)
                             .with_id_attributes(Vec::new())
-                            .with_percent(21.0)
+                            .with_percent(21)
                             .with_tax_scheme(vat),
                     ),
             ),
         )
         .with_legal_monetary_total(
             LegalMonetaryTotal::new()
-                .with_line_extension_amount(100.0)
-                .with_tax_exclusive_amount(100.0)
-                .with_tax_inclusive_amount(121.0)
-                .with_payable_amount(121.0),
+                .with_line_extension_amount(100)
+                .with_tax_exclusive_amount(100)
+                .with_tax_inclusive_amount(121)
+                .with_payable_amount(121),
         )
         .with_credit_note_lines(vec![
             CreditNoteLine::new()
                 .with_id("1")
-                .with_credited_quantity(1.0)
-                .with_line_extension_amount(100.0)
+                .with_credited_quantity(1)
+                .with_line_extension_amount(100)
                 .with_item(Item::new().with_name("Credited subscription"))
-                .with_price(Price::new().with_price_amount(100.0)),
+                .with_price(Price::new().with_price_amount(100)),
         ]);
 
     let xml = Generator::credit_note(&credit_note, "EUR")?;
@@ -196,14 +196,14 @@ async fn recipe_3_validate_and_ingest_in_laravel() -> Result<(), UblError> {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(10))
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
-                .with_line_extension_amount(10.0)
+                .with_invoiced_quantity(1)
+                .with_line_extension_amount(10)
                 .with_item(Item::new().with_name("Service"))
-                .with_price(Price::new().with_price_amount(10.0)),
+                .with_price(Price::new().with_price_amount(10)),
         ]);
     let xml = Generator::invoice(&invoice, "EUR")?;
 

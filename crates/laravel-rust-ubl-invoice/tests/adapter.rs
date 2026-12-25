@@ -29,14 +29,14 @@ fn sample_invoice() -> Invoice {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121))
         .with_invoice_lines(vec![
             InvoiceLine::new()
                 .with_id("1")
-                .with_invoiced_quantity(1.0)
-                .with_line_extension_amount(100.0)
+                .with_invoiced_quantity(1)
+                .with_line_extension_amount(100)
                 .with_item(Item::new().with_name("Service"))
-                .with_price(Price::new().with_price_amount(100.0)),
+                .with_price(Price::new().with_price_amount(100)),
         ])
 }
 
@@ -96,14 +96,14 @@ fn service_generates_and_parses_credit_and_debit_notes() {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(50.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(50))
         .with_credit_note_lines(vec![
             CreditNoteLine::new()
                 .with_id("1")
-                .with_credited_quantity(1.0)
-                .with_line_extension_amount(50.0)
+                .with_credited_quantity(1)
+                .with_line_extension_amount(50)
                 .with_item(Item::new().with_name("Refund"))
-                .with_price(Price::new().with_price_amount(50.0)),
+                .with_price(Price::new().with_price_amount(50)),
         ]);
 
     let cn_xml = service.credit_note(&cn).expect("generate credit note");
@@ -121,14 +121,14 @@ fn service_generates_and_parses_credit_and_debit_notes() {
         .with_accounting_customer_party(
             AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
         )
-        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(25.0))
+        .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(25))
         .with_debit_note_lines(vec![
             DebitNoteLine::new()
                 .with_id("1")
-                .with_debited_quantity(1.0)
-                .with_line_extension_amount(25.0)
+                .with_debited_quantity(1)
+                .with_line_extension_amount(25)
                 .with_item(Item::new().with_name("Fee"))
-                .with_price(Price::new().with_price_amount(25.0)),
+                .with_price(Price::new().with_price_amount(25)),
         ]);
 
     let dn_xml = service

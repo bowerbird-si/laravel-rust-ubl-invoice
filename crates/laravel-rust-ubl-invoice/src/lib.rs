@@ -19,14 +19,14 @@
 //!     .with_accounting_customer_party(
 //!         AccountingParty::new().with_party(Party::new().with_name("Beta Example NV")),
 //!     )
-//!     .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121.0))
+//!     .with_legal_monetary_total(LegalMonetaryTotal::new().with_payable_amount(121))
 //!     .with_invoice_lines(vec![
 //!         InvoiceLine::new()
 //!             .with_id("1")
-//!             .with_invoiced_quantity(1.0)
-//!             .with_line_extension_amount(100.0)
+//!             .with_invoiced_quantity(1)
+//!             .with_line_extension_amount(100)
 //!             .with_item(Item::new().with_name("Consulting"))
-//!             .with_price(Price::new().with_price_amount(100.0)),
+//!             .with_price(Price::new().with_price_amount(100)),
 //!     ]);
 //!
 //! let xml = Generator::invoice(&invoice, "EUR")?;

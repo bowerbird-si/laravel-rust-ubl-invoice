@@ -14,9 +14,8 @@ use crate::model::{
     Party, PartyTaxScheme, PayeeFinancialAccount, PayeeParty, PaymentMandate, PaymentMeans, PaymentTerms,
     Price, SettlementPeriod, TaxCategory, TaxScheme, TaxSubTotal, TaxTotal,
 };
-use crate::number::php_float_to_string;
 use crate::xml_writer::XmlWriter;
-use crate::{LimitKind, NumberFormatter, Schema, UblError};
+use crate::{Decimal, LimitKind, NumberFormatter, Schema, UblError};
 
 /// Default maximum size of a local file read by [`Attachment::with_file_path`] (10 MiB).
 pub const DEFAULT_MAX_ATTACHMENT_BYTES: usize = 10 * 1024 * 1024;
@@ -466,16 +465,6 @@ impl Generator {
 
 fn php_empty_str(s: &str) -> bool {
     s.is_empty() || s == "0"
-}
-
-/// Formats a float the way PHP's `(string) $float` does, with 14 significant digits, for the elements
-/// that PHP writes without `NumberFormatter::format` (`cbc:Percent` in a tax subtotal and
-/// `cbc:SettlementDiscountPercent`). Non-finite values are refused where PHP writes `INF` or `NAN`.
-fn format_raw_f64(value: f64) -> Result<String, UblError> {
-    if !value.is_finite() {
-        return Err(UblError::InvalidNumber);
-    }
-    Ok(php_float_to_string(value))
 }
 
 /// Formats the scheme of `cbc:EndpointID` as PHP does: a numeric string becomes a four-digit number
@@ -974,11 +963,11 @@ fn write_payment_terms(w: &mut XmlWriter, pt: &PaymentTerms) -> Result<(), UblEr
     if let Some(note) = &pt.note {
         w.text_element("cbc:Note", &[], note);
     }
-    if let Some(pct) = pt.settlement_discount_percent {
-        w.text_element("cbc:SettlementDiscountPercent", &[], &format_raw_f64(pct)?);
+    if let Some(pct) = &pt.settlement_discount_percent {
+        w.text_element("cbc:SettlementDiscountPercent", &[], &pct.to_string());
     }
-    if let Some(amount) = pt.amount {
-        let formatted = NumberFormatter::format_default(amount, Some(2))?;
+    if let Some(amount) = &pt.amount {
+        let formatted = NumberFormatter::format_default(amount, Some(2));
         w.text_element("cbc:Amount", &[("currencyID", "EUR")], &formatted);
     }
     if let Some(period) = &pt.settlement_period {
@@ -1022,14 +1011,14 @@ fn write_allowance_charge(
     if let Some(reason) = &ac.allowance_charge_reason {
         w.text_element("cbc:AllowanceChargeReason", &[], reason);
     }
-    if let Some(mult) = ac.multiplier_factor_numeric {
-        let formatted = NumberFormatter::format_default(mult, None)?;
+    if let Some(mult) = &ac.multiplier_factor_numeric {
+        let formatted = NumberFormatter::format_default(mult, None);
         w.text_element("cbc:MultiplierFactorNumeric", &[], &formatted);
     }
-    let amount = NumberFormatter::format_default(ac.amount.unwrap_or(0.0), Some(2))?;
+    let amount = NumberFormatter::format_default(ac.amount.as_ref().unwrap_or(&Decimal::ZERO), Some(2));
     w.text_element("cbc:Amount", &[("currencyID", currency_id)], &amount);
-    if let Some(base) = ac.base_amount {
-        let formatted = NumberFormatter::format_default(base, Some(2))?;
+    if let Some(base) = &ac.base_amount {
+        let formatted = NumberFormatter::format_default(base, Some(2));
         w.text_element("cbc:BaseAmount", &[("currencyID", currency_id)], &formatted);
     }
     if let Some(tc) = &ac.tax_category {
@@ -1051,8 +1040,8 @@ fn write_tax_category(w: &mut XmlWriter, tc: &TaxCategory) -> Result<(), UblErro
     if let Some(name) = &tc.name {
         w.text_element("cbc:Name", &[], name);
     }
-    if let Some(pct) = tc.percent {
-        let formatted = NumberFormatter::format_default(pct, Some(2))?;
+    if let Some(pct) = &tc.percent {
+        let formatted = NumberFormatter::format_default(pct, Some(2));
         w.text_element("cbc:Percent", &[], &formatted);
     }
     if let Some(code) = &tc.tax_exemption_reason_code {
@@ -1083,8 +1072,8 @@ fn write_classified_tax_category(w: &mut XmlWriter, tc: &ClassifiedTaxCategory) 
     if let Some(name) = &tc.name {
         w.text_element("cbc:Name", &[], name);
     }
-    if let Some(pct) = tc.percent {
-        let formatted = NumberFormatter::format_default(pct, Some(2))?;
+    if let Some(pct) = &tc.percent {
+        let formatted = NumberFormatter::format_default(pct, Some(2));
         w.text_element("cbc:Percent", &[], &formatted);
     }
     if let Some(code) = &tc.tax_exemption_reason_code {
@@ -1102,7 +1091,7 @@ fn write_classified_tax_category(w: &mut XmlWriter, tc: &ClassifiedTaxCategory) 
 fn write_tax_total(w: &mut XmlWriter, tt: &TaxTotal, currency_id: &str) -> Result<(), UblError> {
     tt.validate()?;
     w.open_element("cac:TaxTotal", &[]);
-    let amount = NumberFormatter::format_default(tt.tax_amount.unwrap_or(0.0), Some(2))?;
+    let amount = NumberFormatter::format_default(tt.tax_amount.as_ref().unwrap_or(&Decimal::ZERO), Some(2));
     w.text_element("cbc:TaxAmount", &[("currencyID", currency_id)], &amount);
     for st in &tt.tax_sub_totals {
         write_tax_sub_total(w, st, currency_id)?;
@@ -1114,12 +1103,13 @@ fn write_tax_total(w: &mut XmlWriter, tt: &TaxTotal, currency_id: &str) -> Resul
 fn write_tax_sub_total(w: &mut XmlWriter, st: &TaxSubTotal, currency_id: &str) -> Result<(), UblError> {
     st.validate()?;
     w.open_element("cac:TaxSubtotal", &[]);
-    let taxable = NumberFormatter::format_default(st.taxable_amount.unwrap_or(0.0), Some(2))?;
+    let taxable =
+        NumberFormatter::format_default(st.taxable_amount.as_ref().unwrap_or(&Decimal::ZERO), Some(2));
     w.text_element("cbc:TaxableAmount", &[("currencyID", currency_id)], &taxable);
-    let tax = NumberFormatter::format_default(st.tax_amount.unwrap_or(0.0), Some(2))?;
+    let tax = NumberFormatter::format_default(st.tax_amount.as_ref().unwrap_or(&Decimal::ZERO), Some(2));
     w.text_element("cbc:TaxAmount", &[("currencyID", currency_id)], &tax);
-    if let Some(pct) = st.percent {
-        w.text_element("cbc:Percent", &[], &format_raw_f64(pct)?);
+    if let Some(pct) = &st.percent {
+        w.text_element("cbc:Percent", &[], &pct.to_string());
     }
     if let Some(tc) = &st.tax_category {
         write_tax_category(w, tc)?;
@@ -1135,53 +1125,63 @@ fn write_legal_monetary_total(
     currency_id: &str,
 ) -> Result<(), UblError> {
     w.open_element(tag, &[]);
-    let line_ext = NumberFormatter::format_default(lmt.line_extension_amount.unwrap_or(0.0), Some(2))?;
+    let line_ext = NumberFormatter::format_default(
+        lmt.line_extension_amount.as_ref().unwrap_or(&Decimal::ZERO),
+        Some(2),
+    );
     w.text_element(
         "cbc:LineExtensionAmount",
         &[("currencyID", currency_id)],
         &line_ext,
     );
-    let tax_excl = NumberFormatter::format_default(lmt.tax_exclusive_amount.unwrap_or(0.0), Some(2))?;
+    let tax_excl = NumberFormatter::format_default(
+        lmt.tax_exclusive_amount.as_ref().unwrap_or(&Decimal::ZERO),
+        Some(2),
+    );
     w.text_element(
         "cbc:TaxExclusiveAmount",
         &[("currencyID", currency_id)],
         &tax_excl,
     );
-    let tax_incl = NumberFormatter::format_default(lmt.tax_inclusive_amount.unwrap_or(0.0), Some(2))?;
+    let tax_incl = NumberFormatter::format_default(
+        lmt.tax_inclusive_amount.as_ref().unwrap_or(&Decimal::ZERO),
+        Some(2),
+    );
     w.text_element(
         "cbc:TaxInclusiveAmount",
         &[("currencyID", currency_id)],
         &tax_incl,
     );
-    if let Some(v) = lmt.allowance_total_amount {
-        let formatted = NumberFormatter::format_default(v, Some(2))?;
+    if let Some(v) = &lmt.allowance_total_amount {
+        let formatted = NumberFormatter::format_default(v, Some(2));
         w.text_element(
             "cbc:AllowanceTotalAmount",
             &[("currencyID", currency_id)],
             &formatted,
         );
     }
-    if let Some(v) = lmt.charge_total_amount {
-        let formatted = NumberFormatter::format_default(v, Some(2))?;
+    if let Some(v) = &lmt.charge_total_amount {
+        let formatted = NumberFormatter::format_default(v, Some(2));
         w.text_element(
             "cbc:ChargeTotalAmount",
             &[("currencyID", currency_id)],
             &formatted,
         );
     }
-    if let Some(v) = lmt.prepaid_amount {
-        let formatted = NumberFormatter::format_default(v, Some(2))?;
+    if let Some(v) = &lmt.prepaid_amount {
+        let formatted = NumberFormatter::format_default(v, Some(2));
         w.text_element("cbc:PrepaidAmount", &[("currencyID", currency_id)], &formatted);
     }
-    if let Some(v) = lmt.payable_rounding_amount {
-        let formatted = NumberFormatter::format_default(v, Some(2))?;
+    if let Some(v) = &lmt.payable_rounding_amount {
+        let formatted = NumberFormatter::format_default(v, Some(2));
         w.text_element(
             "cbc:PayableRoundingAmount",
             &[("currencyID", currency_id)],
             &formatted,
         );
     }
-    let payable = NumberFormatter::format_default(lmt.payable_amount.unwrap_or(0.0), Some(2))?;
+    let payable =
+        NumberFormatter::format_default(lmt.payable_amount.as_ref().unwrap_or(&Decimal::ZERO), Some(2));
     w.text_element("cbc:PayableAmount", &[("currencyID", currency_id)], &payable);
     w.close_element(tag);
     Ok(())
@@ -1217,10 +1217,14 @@ fn write_line(
     {
         qty_attrs.push(("unitCodeListID", uclid));
     }
-    let qty = NumberFormatter::format_default(line.invoiced_quantity.unwrap_or(0.0), None)?;
+    let qty =
+        NumberFormatter::format_default(line.invoiced_quantity.as_ref().unwrap_or(&Decimal::ZERO), None);
     w.text_element(qty_tag, &qty_attrs, &qty);
 
-    let line_ext = NumberFormatter::format_default(line.line_extension_amount.unwrap_or(0.0), Some(2))?;
+    let line_ext = NumberFormatter::format_default(
+        line.line_extension_amount.as_ref().unwrap_or(&Decimal::ZERO),
+        Some(2),
+    );
     w.text_element(
         "cbc:LineExtensionAmount",
         &[("currencyID", currency_id)],
@@ -1337,9 +1341,9 @@ fn write_additional_item_property(w: &mut XmlWriter, prop: &AdditionalItemProper
 
 fn write_price(w: &mut XmlWriter, price: &Price, currency_id: &str) -> Result<(), UblError> {
     w.open_element("cac:Price", &[]);
-    let amount = NumberFormatter::format_default(price.price_amount.unwrap_or(0.0), None)?;
+    let amount = NumberFormatter::format_default(price.price_amount.as_ref().unwrap_or(&Decimal::ZERO), None);
     w.text_element("cbc:PriceAmount", &[("currencyID", currency_id)], &amount);
-    if let Some(base_qty) = price.base_quantity {
+    if let Some(base_qty) = &price.base_quantity {
         let mut attrs: Vec<(&str, &str)> = Vec::new();
         if let Some(uc) = price.unit_code.as_deref() {
             attrs.push(("unitCode", uc));
@@ -1349,7 +1353,7 @@ fn write_price(w: &mut XmlWriter, price: &Price, currency_id: &str) -> Result<()
         {
             attrs.push(("unitCodeListID", uclid));
         }
-        let qty = NumberFormatter::format_default(base_qty, None)?;
+        let qty = NumberFormatter::format_default(base_qty, None);
         w.text_element("cbc:BaseQuantity", &attrs, &qty);
     }
     if let Some(ac) = &price.allowance_charge {

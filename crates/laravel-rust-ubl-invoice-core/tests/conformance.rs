@@ -6,8 +6,8 @@ use std::path::PathBuf;
 use laravel_rust_ubl_invoice_core::{
     AccountingParty, AdditionalDocumentReference, AdditionalItemProperty, Address, AddressLine,
     AllowanceCharge, Attachment, BillingReference, ClassifiedTaxCategory, CommodityClassification, Contact,
-    ContractDocumentReference, Country, CreditNote, CreditNoteLine, DebitNote, DebitNoteLine, Delivery,
-    DespatchDocumentReference, EASCode, FinancialInstitutionBranch, Generator, ICDCode, Invoice,
+    ContractDocumentReference, Country, CreditNote, CreditNoteLine, DebitNote, DebitNoteLine, Decimal,
+    Delivery, DespatchDocumentReference, EASCode, FinancialInstitutionBranch, Generator, ICDCode, Invoice,
     InvoiceDocumentReference, InvoiceLine, InvoicePeriod, InvoiceTypeCode, Item, LegalEntity,
     LegalMonetaryTotal, NumberFormatter, OrderLineReference, OrderReference, OriginatorDocumentReference,
     Party, PartyTaxScheme, PayeeFinancialAccount, PayeeParty, PaymentMandate, PaymentMeans, PaymentTerms,
@@ -106,14 +106,13 @@ fn number_formatter_matches_php_fixtures() {
     for case in cases {
         let id = case["id"].as_str().expect("case id");
         let input = &case["input"];
-        let number = input["number"].as_f64().expect("number");
+        let number = Decimal::from_f64(input["number"].as_f64().expect("number")).expect("finite number");
         let decimals = input["decimals"].as_u64().map(|d| d as usize);
         let dec_sep = input["decimal_separator"].as_str().unwrap_or(".");
         let thou_sep = input["thousands_separator"].as_str().unwrap_or("");
         let expected = case["expected"]["value"].as_str().expect("expected value");
 
-        let actual = NumberFormatter::format(number, decimals, dec_sep, thou_sep)
-            .unwrap_or_else(|e| panic!("case {id}: unexpected error {e}"));
+        let actual = NumberFormatter::format(&number, decimals, dec_sep, thou_sep);
         assert_eq!(actual, expected, "case {id}: formatted output mismatch");
     }
 }
@@ -156,9 +155,8 @@ fn validation_rules_match_php_fixtures() {
                     );
                 }
                 if omit != "invoice_lines" {
-                    inv = inv.with_invoice_lines(vec![
-                        InvoiceLine::new().with_id("1").with_invoiced_quantity(1.0),
-                    ]);
+                    inv = inv
+                        .with_invoice_lines(vec![InvoiceLine::new().with_id("1").with_invoiced_quantity(1)]);
                 }
                 if omit != "legal_monetary_total" {
                     inv = inv.with_legal_monetary_total(LegalMonetaryTotal::new());
@@ -191,10 +189,10 @@ fn validation_rules_match_php_fixtures() {
                 let omit = input["omit"].as_str().expect("omit");
                 let mut st = TaxSubTotal::new();
                 if omit != "taxable_amount" {
-                    st = st.with_taxable_amount(100.0);
+                    st = st.with_taxable_amount(100);
                 }
                 if omit != "tax_amount" {
-                    st = st.with_tax_amount(21.0);
+                    st = st.with_tax_amount(21);
                 }
                 if omit != "tax_category" {
                     st = st.with_tax_category(TaxCategory::new().with_id("S"));
@@ -293,12 +291,16 @@ fn read_xml_matches_php_fixtures_and_roundtrips() {
                 assert!(dn.header().legal_monetary_total().is_some(), "case {id}");
                 assert_eq!(
                     dn.header().legal_monetary_total().unwrap().payable_amount(),
-                    Some(90.75),
+                    Some(&Decimal::parse("90.75").unwrap()),
                     "case {id}"
                 );
                 let lines = dn.debit_note_lines().expect("debit note lines");
                 assert_eq!(lines.len(), 1, "case {id}");
-                assert_eq!(lines[0].debited_quantity(), Some(3.0), "case {id}");
+                assert_eq!(
+                    lines[0].debited_quantity(),
+                    Some(&Decimal::parse("3").unwrap()),
+                    "case {id}"
+                );
                 assert_eq!(lines[0].unit_code(), Some("C62"), "case {id}");
             }
             _ => {
@@ -434,22 +436,22 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
     // Monetary totals (note: payable_rounding_amount is deliberately fixed in Rust vs PHP bug)
     if let Some(lmt) = header.legal_monetary_total() {
         assert_eq!(
-            lmt.line_extension_amount(),
+            php_float(lmt.line_extension_amount()),
             exp["legal_monetary_total"]["line_extension_amount"].as_f64(),
             "case {id}: line_extension_amount"
         );
         assert_eq!(
-            lmt.tax_exclusive_amount(),
+            php_float(lmt.tax_exclusive_amount()),
             exp["legal_monetary_total"]["tax_exclusive_amount"].as_f64(),
             "case {id}: tax_exclusive_amount"
         );
         assert_eq!(
-            lmt.tax_inclusive_amount(),
+            php_float(lmt.tax_inclusive_amount()),
             exp["legal_monetary_total"]["tax_inclusive_amount"].as_f64(),
             "case {id}: tax_inclusive_amount"
         );
         assert_eq!(
-            lmt.payable_amount(),
+            php_float(lmt.payable_amount()),
             exp["legal_monetary_total"]["payable_amount"].as_f64(),
             "case {id}: payable_amount"
         );
@@ -457,7 +459,7 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
 
     // TaxTotal
     assert_eq!(
-        header.tax_total().and_then(TaxTotal::tax_amount),
+        php_float(header.tax_total().and_then(TaxTotal::tax_amount)),
         exp["tax_total"]["tax_amount"].as_f64(),
         "case {id}: tax_total.tax_amount"
     );
@@ -468,12 +470,12 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
     if let (Some(line), Some(exp_l)) = (first_line, exp_lines.first()) {
         assert_eq!(line.id(), exp_l["id"].as_str(), "case {id}: line 0 id");
         assert_eq!(
-            line.invoiced_quantity(),
+            php_float(line.invoiced_quantity()),
             exp_l["quantity"].as_f64(),
             "case {id}: line 0 quantity"
         );
         assert_eq!(
-            line.line_extension_amount(),
+            php_float(line.line_extension_amount()),
             exp_l["line_extension_amount"].as_f64(),
             "case {id}: line 0 extension amount"
         );
@@ -483,7 +485,7 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
             "case {id}: line 0 item name"
         );
         assert_eq!(
-            line.price().and_then(Price::price_amount),
+            php_float(line.price().and_then(Price::price_amount)),
             exp_l["price"]["price_amount"].as_f64(),
             "case {id}: line 0 price amount"
         );
@@ -546,7 +548,7 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
         );
         assert_eq!(
             header.legal_monetary_total().unwrap().payable_rounding_amount(),
-            Some(0.0),
+            Some(&Decimal::ZERO),
             "case {id}: PayableRoundingAmount reads PayableRoundingAmount"
         );
         assert_eq!(header.additional_document_references().len(), 3, "case {id}");
@@ -561,7 +563,7 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
         );
         assert_eq!(
             header.legal_monetary_total().unwrap().payable_rounding_amount(),
-            Some(0.05),
+            Some(&Decimal::parse("0.05").unwrap()),
             "case {id}: PayableRoundingAmount"
         );
         assert_eq!(
@@ -592,6 +594,22 @@ fn verify_parsed_against_php(id: &str, parsed: &UblDocument, exp: &Value) {
             "case {id}"
         );
     }
+}
+
+// --- JSON-to-Model builders matching conformance/php/generate.php ---
+
+/// The decimal of a JSON number or a numeric string, taken from its text so that no digit is lost.
+fn json_decimal(value: &Value) -> Option<Decimal> {
+    match value {
+        Value::Number(number) => Decimal::parse(&number.to_string()).ok(),
+        Value::String(text) => Decimal::parse(text).ok(),
+        _ => None,
+    }
+}
+
+/// The float PHP's `floatval()` holds for a decimal, for comparing with a fixture's number.
+fn php_float(value: Option<&Decimal>) -> Option<f64> {
+    value.map(|decimal| decimal.to_string().parse().unwrap_or(f64::NAN))
 }
 
 // --- JSON-to-Model builders matching conformance/php/generate.php ---
@@ -700,7 +718,7 @@ fn build_tax_category(d: &Value) -> TaxCategory {
     if let Some(v) = d.get("name").and_then(Value::as_str) {
         tc = tc.with_name(v);
     }
-    if let Some(v) = d.get("percent").and_then(Value::as_f64) {
+    if let Some(v) = d.get("percent").and_then(json_decimal) {
         tc = tc.with_percent(v);
     }
     if let Some(ts) = d.get("tax_scheme") {
@@ -723,7 +741,7 @@ fn build_classified_tax_category(d: &Value) -> ClassifiedTaxCategory {
     if let Some(v) = d.get("name").and_then(Value::as_str) {
         tc = tc.with_name(v);
     }
-    if let Some(v) = d.get("percent").and_then(Value::as_f64) {
+    if let Some(v) = d.get("percent").and_then(json_decimal) {
         tc = tc.with_percent(v);
     }
     if let Some(v) = d.get("scheme_id").and_then(Value::as_str) {
@@ -840,13 +858,13 @@ fn build_allowance_charge(d: &Value) -> AllowanceCharge {
     if let Some(v) = d.get("allowance_charge_reason").and_then(Value::as_str) {
         ac = ac.with_allowance_charge_reason(v);
     }
-    if let Some(v) = d.get("multiplier_factor_numeric").and_then(Value::as_f64) {
+    if let Some(v) = d.get("multiplier_factor_numeric").and_then(json_decimal) {
         ac = ac.with_multiplier_factor_numeric(v);
     }
-    if let Some(v) = d.get("base_amount").and_then(Value::as_f64) {
+    if let Some(v) = d.get("base_amount").and_then(json_decimal) {
         ac = ac.with_base_amount(v);
     }
-    if let Some(v) = d.get("amount").and_then(Value::as_f64) {
+    if let Some(v) = d.get("amount").and_then(json_decimal) {
         ac = ac.with_amount(v);
     }
     if let Some(tc) = d.get("tax_category") {
@@ -857,19 +875,19 @@ fn build_allowance_charge(d: &Value) -> AllowanceCharge {
 
 fn build_tax_total(d: &Value) -> TaxTotal {
     let mut tt = TaxTotal::new();
-    if let Some(v) = d.get("tax_amount").and_then(Value::as_f64) {
+    if let Some(v) = d.get("tax_amount").and_then(json_decimal) {
         tt = tt.with_tax_amount(v);
     }
     if let Some(subs) = d.get("tax_sub_totals").and_then(Value::as_array) {
         for s in subs {
             let mut st = TaxSubTotal::new();
-            if let Some(v) = s.get("taxable_amount").and_then(Value::as_f64) {
+            if let Some(v) = s.get("taxable_amount").and_then(json_decimal) {
                 st = st.with_taxable_amount(v);
             }
-            if let Some(v) = s.get("tax_amount").and_then(Value::as_f64) {
+            if let Some(v) = s.get("tax_amount").and_then(json_decimal) {
                 st = st.with_tax_amount(v);
             }
-            if let Some(v) = s.get("percent").and_then(Value::as_f64) {
+            if let Some(v) = s.get("percent").and_then(json_decimal) {
                 st = st.with_percent(v);
             }
             if let Some(tc) = s.get("tax_category") {
@@ -893,7 +911,7 @@ fn build_line(d: &Value) -> InvoiceLine {
         .get("invoiced_quantity")
         .or_else(|| d.get("credited_quantity"))
         .or_else(|| d.get("debited_quantity"))
-        .and_then(Value::as_f64)
+        .and_then(json_decimal)
     {
         line = line.with_invoiced_quantity(v);
     }
@@ -903,7 +921,7 @@ fn build_line(d: &Value) -> InvoiceLine {
     if let Some(v) = d.get("unit_code_list_id").and_then(Value::as_str) {
         line = line.with_unit_code_list_id(v);
     }
-    if let Some(v) = d.get("line_extension_amount").and_then(Value::as_f64) {
+    if let Some(v) = d.get("line_extension_amount").and_then(json_decimal) {
         line = line.with_line_extension_amount(v);
     }
     if let Some(v) = d.get("accounting_cost_code").and_then(Value::as_str) {
@@ -997,10 +1015,10 @@ fn build_line(d: &Value) -> InvoiceLine {
     }
     if let Some(pr) = d.get("price") {
         let mut price = Price::new();
-        if let Some(v) = pr.get("price_amount").and_then(Value::as_f64) {
+        if let Some(v) = pr.get("price_amount").and_then(json_decimal) {
             price = price.with_price_amount(v);
         }
-        if let Some(v) = pr.get("base_quantity").and_then(Value::as_f64) {
+        if let Some(v) = pr.get("base_quantity").and_then(json_decimal) {
             price = price.with_base_quantity(v);
         }
         if let Some(v) = pr.get("unit_code").and_then(Value::as_str) {
@@ -1278,10 +1296,10 @@ fn build_invoice_from_json(d: &Value, assets_dir: &std::path::Path) -> Invoice {
         if let Some(v) = pt_j.get("note").and_then(Value::as_str) {
             pt = pt.with_note(v);
         }
-        if let Some(v) = pt_j.get("settlement_discount_percent").and_then(Value::as_f64) {
+        if let Some(v) = pt_j.get("settlement_discount_percent").and_then(json_decimal) {
             pt = pt.with_settlement_discount_percent(v);
         }
-        if let Some(v) = pt_j.get("amount").and_then(Value::as_f64) {
+        if let Some(v) = pt_j.get("amount").and_then(json_decimal) {
             pt = pt.with_amount(v);
         }
         if let Some(sp_j) = pt_j.get("settlement_period") {
@@ -1304,28 +1322,28 @@ fn build_invoice_from_json(d: &Value, assets_dir: &std::path::Path) -> Invoice {
     }
     if let Some(lmt_j) = d.get("legal_monetary_total") {
         let mut lmt = LegalMonetaryTotal::new();
-        if let Some(v) = lmt_j.get("line_extension_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("line_extension_amount").and_then(json_decimal) {
             lmt = lmt.with_line_extension_amount(v);
         }
-        if let Some(v) = lmt_j.get("tax_exclusive_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("tax_exclusive_amount").and_then(json_decimal) {
             lmt = lmt.with_tax_exclusive_amount(v);
         }
-        if let Some(v) = lmt_j.get("tax_inclusive_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("tax_inclusive_amount").and_then(json_decimal) {
             lmt = lmt.with_tax_inclusive_amount(v);
         }
-        if let Some(v) = lmt_j.get("allowance_total_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("allowance_total_amount").and_then(json_decimal) {
             lmt = lmt.with_allowance_total_amount(v);
         }
-        if let Some(v) = lmt_j.get("charge_total_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("charge_total_amount").and_then(json_decimal) {
             lmt = lmt.with_charge_total_amount(v);
         }
-        if let Some(v) = lmt_j.get("prepaid_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("prepaid_amount").and_then(json_decimal) {
             lmt = lmt.with_prepaid_amount(v);
         }
-        if let Some(v) = lmt_j.get("payable_rounding_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("payable_rounding_amount").and_then(json_decimal) {
             lmt = lmt.with_payable_rounding_amount(v);
         }
-        if let Some(v) = lmt_j.get("payable_amount").and_then(Value::as_f64) {
+        if let Some(v) = lmt_j.get("payable_amount").and_then(json_decimal) {
             lmt = lmt.with_payable_amount(v);
         }
         inv = inv.with_legal_monetary_total(lmt);

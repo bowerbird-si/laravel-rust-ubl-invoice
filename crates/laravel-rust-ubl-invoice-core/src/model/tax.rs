@@ -2,6 +2,7 @@
 //!
 //! Ported from `num-num/ubl-invoice` v2.4.1 (MIT).
 
+use crate::Decimal;
 use crate::UblError;
 use crate::codelists::UNCL5305;
 
@@ -102,7 +103,7 @@ pub struct TaxCategory {
     pub(crate) id: Option<String>,
     pub(crate) id_attributes: Vec<(String, String)>,
     pub(crate) name: Option<String>,
-    pub(crate) percent: Option<f64>,
+    pub(crate) percent: Option<Decimal>,
     pub(crate) tax_scheme: Option<TaxScheme>,
     pub(crate) tax_exemption_reason: Option<String>,
     pub(crate) tax_exemption_reason_code: Option<String>,
@@ -154,8 +155,8 @@ impl TaxCategory {
 
     /// Sets `cbc:Percent`. PHP equivalent: `TaxCategory::setPercent()`.
     #[must_use]
-    pub fn with_percent(mut self, percent: f64) -> Self {
-        self.percent = Some(percent);
+    pub fn with_percent(mut self, percent: impl Into<Decimal>) -> Self {
+        self.percent = Some(percent.into());
         self
     }
 
@@ -189,11 +190,11 @@ impl TaxCategory {
         if let Some(id) = php_non_empty_id(self.id.as_deref()) {
             return Some(id);
         }
-        self.percent.map(|p| {
-            if p > 0.0 {
-                UNCL5305::STANDARD_RATE
-            } else {
+        self.percent.as_ref().map(|p| {
+            if p.is_negative() || p.is_zero() {
                 UNCL5305::ZERO_RATED_GOODS
+            } else {
+                UNCL5305::STANDARD_RATE
             }
         })
     }
@@ -212,8 +213,8 @@ impl TaxCategory {
 
     /// Returns `cbc:Percent`. PHP equivalent: `TaxCategory::getPercent()`.
     #[must_use]
-    pub fn percent(&self) -> Option<f64> {
-        self.percent
+    pub fn percent(&self) -> Option<&Decimal> {
+        self.percent.as_ref()
     }
 
     /// Returns `cac:TaxScheme`. PHP equivalent: `TaxCategory::getTaxScheme()`.
@@ -254,7 +255,7 @@ impl TaxCategory {
 pub struct ClassifiedTaxCategory {
     pub(crate) id: Option<String>,
     pub(crate) name: Option<String>,
-    pub(crate) percent: Option<f64>,
+    pub(crate) percent: Option<Decimal>,
     pub(crate) tax_scheme: Option<TaxScheme>,
     pub(crate) tax_exemption_reason: Option<String>,
     pub(crate) tax_exemption_reason_code: Option<String>,
@@ -285,8 +286,8 @@ impl ClassifiedTaxCategory {
 
     /// Sets `cbc:Percent`. PHP equivalent: `ClassifiedTaxCategory::setPercent()`.
     #[must_use]
-    pub fn with_percent(mut self, percent: f64) -> Self {
-        self.percent = Some(percent);
+    pub fn with_percent(mut self, percent: impl Into<Decimal>) -> Self {
+        self.percent = Some(percent.into());
         self
     }
 
@@ -341,11 +342,11 @@ impl ClassifiedTaxCategory {
         if let Some(id) = php_non_empty_id(self.id.as_deref()) {
             return Some(id);
         }
-        self.percent.map(|p| {
-            if p > 0.0 {
-                UNCL5305::STANDARD_RATE
-            } else {
+        self.percent.as_ref().map(|p| {
+            if p.is_negative() || p.is_zero() {
                 UNCL5305::ZERO_RATED_GOODS
+            } else {
+                UNCL5305::STANDARD_RATE
             }
         })
     }
@@ -358,8 +359,8 @@ impl ClassifiedTaxCategory {
 
     /// Returns `cbc:Percent`. PHP equivalent: `ClassifiedTaxCategory::getPercent()`.
     #[must_use]
-    pub fn percent(&self) -> Option<f64> {
-        self.percent
+    pub fn percent(&self) -> Option<&Decimal> {
+        self.percent.as_ref()
     }
 
     /// Returns `cac:TaxScheme`. PHP equivalent: `ClassifiedTaxCategory::getTaxScheme()`.
@@ -412,10 +413,10 @@ impl ClassifiedTaxCategory {
 /// PHP equivalent: `NumNum\UBL\TaxSubTotal`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaxSubTotal {
-    pub(crate) taxable_amount: Option<f64>,
-    pub(crate) tax_amount: Option<f64>,
+    pub(crate) taxable_amount: Option<Decimal>,
+    pub(crate) tax_amount: Option<Decimal>,
     pub(crate) tax_category: Option<TaxCategory>,
-    pub(crate) percent: Option<f64>,
+    pub(crate) percent: Option<Decimal>,
 }
 
 impl TaxSubTotal {
@@ -427,15 +428,15 @@ impl TaxSubTotal {
 
     /// Sets `cbc:TaxableAmount`. PHP equivalent: `TaxSubTotal::setTaxableAmount()`.
     #[must_use]
-    pub fn with_taxable_amount(mut self, amount: f64) -> Self {
-        self.taxable_amount = Some(amount);
+    pub fn with_taxable_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.taxable_amount = Some(amount.into());
         self
     }
 
     /// Sets `cbc:TaxAmount`. PHP equivalent: `TaxSubTotal::setTaxAmount()`.
     #[must_use]
-    pub fn with_tax_amount(mut self, amount: f64) -> Self {
-        self.tax_amount = Some(amount);
+    pub fn with_tax_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.tax_amount = Some(amount.into());
         self
     }
 
@@ -448,21 +449,21 @@ impl TaxSubTotal {
 
     /// Sets optional `cbc:Percent`. PHP equivalent: `TaxSubTotal::setPercent()`.
     #[must_use]
-    pub fn with_percent(mut self, percent: f64) -> Self {
-        self.percent = Some(percent);
+    pub fn with_percent(mut self, percent: impl Into<Decimal>) -> Self {
+        self.percent = Some(percent.into());
         self
     }
 
     /// Returns `cbc:TaxableAmount`. PHP equivalent: `TaxSubTotal::getTaxableAmount()`.
     #[must_use]
-    pub fn taxable_amount(&self) -> Option<f64> {
-        self.taxable_amount
+    pub fn taxable_amount(&self) -> Option<&Decimal> {
+        self.taxable_amount.as_ref()
     }
 
     /// Returns `cbc:TaxAmount`. PHP equivalent: `TaxSubTotal::getTaxAmount()`.
     #[must_use]
-    pub fn tax_amount(&self) -> Option<f64> {
-        self.tax_amount
+    pub fn tax_amount(&self) -> Option<&Decimal> {
+        self.tax_amount.as_ref()
     }
 
     /// Returns `cac:TaxCategory`. PHP equivalent: `TaxSubTotal::getTaxCategory()`.
@@ -473,8 +474,8 @@ impl TaxSubTotal {
 
     /// Returns `cbc:Percent`. PHP equivalent: `TaxSubTotal::getPercent()`.
     #[must_use]
-    pub fn percent(&self) -> Option<f64> {
-        self.percent
+    pub fn percent(&self) -> Option<&Decimal> {
+        self.percent.as_ref()
     }
 
     /// Validates required fields (`taxable_amount`, `tax_amount`, `tax_category`).
@@ -501,7 +502,7 @@ impl TaxSubTotal {
 /// PHP equivalent: `NumNum\UBL\TaxTotal`.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct TaxTotal {
-    pub(crate) tax_amount: Option<f64>,
+    pub(crate) tax_amount: Option<Decimal>,
     pub(crate) tax_sub_totals: Vec<TaxSubTotal>,
 }
 
@@ -514,8 +515,8 @@ impl TaxTotal {
 
     /// Sets `cbc:TaxAmount`. PHP equivalent: `TaxTotal::setTaxAmount()`.
     #[must_use]
-    pub fn with_tax_amount(mut self, amount: f64) -> Self {
-        self.tax_amount = Some(amount);
+    pub fn with_tax_amount(mut self, amount: impl Into<Decimal>) -> Self {
+        self.tax_amount = Some(amount.into());
         self
     }
 
@@ -535,8 +536,8 @@ impl TaxTotal {
 
     /// Returns `cbc:TaxAmount`. PHP equivalent: `TaxTotal::getTaxAmount()`.
     #[must_use]
-    pub fn tax_amount(&self) -> Option<f64> {
-        self.tax_amount
+    pub fn tax_amount(&self) -> Option<&Decimal> {
+        self.tax_amount.as_ref()
     }
 
     /// Returns `cac:TaxSubtotal` entries. PHP equivalent: `TaxTotal::getTaxSubTotals()`.

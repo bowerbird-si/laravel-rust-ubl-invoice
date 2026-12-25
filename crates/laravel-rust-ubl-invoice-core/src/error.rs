@@ -41,9 +41,12 @@ pub enum UblError {
     #[error("{0}")]
     Validation(String),
 
-    /// A numeric value is non-finite (`NaN` or infinite) and cannot be written to UBL XML.
-    #[error("non-finite numeric value cannot be serialized to UBL XML")]
+    /// A float given to `Decimal::from_f64` is `NaN` or infinite, where PHP writes `NAN` or `INF`.
+    #[error("non-finite numeric value cannot be written to UBL XML")]
     InvalidNumber,
+    /// Text is not a decimal number. The error does not repeat the text.
+    #[error("not a decimal number: an optional sign, digits, and an optional point with more digits")]
+    InvalidDecimal,
 
     /// A date or time string could not be parsed. The text names the expected form; it never quotes
     /// the value that was read.
