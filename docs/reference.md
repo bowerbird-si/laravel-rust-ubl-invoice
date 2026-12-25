@@ -35,7 +35,7 @@ In `laravel-rust-ubl-invoice-core`, `GeneratorConfig::new()` has `allow_file_att
 | `UndeclaredAttribute { element, attribute }` | An attribute the UBL 2.1 schema does not declare on the element | The element and the attribute |
 | `DisallowedDtd` | The document has a `<!DOCTYPE>` declaration | Nothing else |
 | `LimitExceeded { kind, limit }` | A limit of `ReaderLimits` or of `GeneratorConfig` is passed | The kind of limit and the limit |
-| `XmlParse(String)` | The XML is not well formed, or a date, time, number or boolean is not of its type | The reason, the element and the byte offset, never the text of the document |
+| `XmlParse(String)` | The XML is not well formed, or a date, time, number or boolean is not of its type | The reason and the byte offset; for a value that is not of its type, the element. Never the text of the document |
 | `UnsupportedDocument(String)` | The root is not `Invoice`, `CreditNote` or `DebitNote` of UBL | A fixed text |
 | `UnsupportedXmlDeclaration(String)` | The document declares another XML version than 1.0, or another encoding than UTF-8 | A fixed text |
 | `UnexpectedDocumentKind { expected, actual }` | `parse_invoice` gets a credit note or a debit note, and so on | The two kinds |
@@ -43,7 +43,7 @@ In `laravel-rust-ubl-invoice-core`, `GeneratorConfig::new()` has `allow_file_att
 | `AttachmentIo(String)` | An attachment file cannot be opened or read | The path and the error of the system |
 | `InvalidBase64(String)` | Base64 text cannot be decoded | The reason |
 
-`LimitKind` is `MaxXmlBytes`, `MaxDepth`, `MaxElements`, `MaxAttributesPerElement`, `MaxNamespaceDeclarations`, `MaxTextBytes` or `MaxAttachmentBytes`. A document has at most 256 namespace declarations in all: `MAX_NAMESPACE_DECLARATIONS` in the core crate, not a field of `ReaderLimits`, because a real document has a handful and every lookup of a name walks the declarations that are in scope.
+`LimitKind` is `MaxXmlBytes`, `MaxDepth`, `MaxElements`, `MaxAttributesPerElement`, `MaxNamespaceDeclarations`, `MaxTextBytes` or `MaxAttachmentBytes`. At most 256 namespace declarations are in scope at one time: `MAX_NAMESPACE_DECLARATIONS` in the core crate, not a field of `ReaderLimits`, because a document has a handful in scope, whatever their number in all, and every lookup of a name walks the declarations that are in scope.
 
 No error of the reader holds the text of the document, and `Debug` of a `Decimal` prints no digit. `AttachmentIo` holds the path that the application gave, not one from a document.
 

@@ -301,10 +301,12 @@ id = "reader.repeated_element"
 upstream = "ReaderHelper::getTag(): the first element of a name in a document"
 status = "diverged"
 core = true
-reason = "Where the schema has an element once and a document has it more than once, the reader keeps the first: the tax total of a document in a tax currency (cac:TaxTotal in the document currency, then in the tax currency), the note, the payment terms, the order reference, the delivery, the parties, and in a line, an item, a party or a price every element it reads once. PHP keeps the first too, except that it throws a TypeError for two cac:OrderReference and keeps the last of two cac:TaxCategory in a tax subtotal."
+reason = "Where the schema has an element once and a document has it more than once, the reader keeps the first, as PHP does: the note, the payment terms, the order reference, the delivery, the parties, and in a line, an item, a party or a price every element it reads once. The exception is the tax total: a document in a tax currency has two cac:TaxTotal, in the document currency and in the tax currency, and nothing in UBL says which comes first, so the first whose amount is in the document currency is the one, and otherwise the first. PHP keeps the first whatever its currency, throws a TypeError for two cac:OrderReference and keeps the last of two cac:TaxCategory in a tax subtotal."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::tax_total_is_the_one_in_the_document_currency",
   "conformance/cases/read.json#read-tax-currency-second-total",
+  "conformance/cases/read.json#read-tax-currency-foreign-total-first",
   "conformance/cases/read.json#read-order-reference-twice",
   "conformance/cases/read.json#read-tax-subtotal-two-categories",
 ]
@@ -336,7 +338,7 @@ id = "reader.limits_and_dtd"
 upstream = "Reader::ubl() XML parser configuration"
 status = "diverged"
 core = true
-reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attributes on one element with the namespace declarations counted, namespace declarations in the document, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and the byte offset, never the text of the document. The time to read a document grows with its size."
+reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attributes on one element with the namespace declarations counted, namespace declarations in scope at one time, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and the byte offset, never the text of the document. The time to read a document grows with its size."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_xxe_doctype_and_external_entity",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_billion_laughs_entity_expansion",

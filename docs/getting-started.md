@@ -125,10 +125,10 @@ The second argument of `Generator::invoice`, `credit_note` and `debit_note` is t
 ```rust
 use laravel_rust_ubl_invoice::{Generator, Invoice, UblError};
 
-fn main() -> Result<(), UblError> {
-    let invoice = Invoice::new().with_document_currency_code("USD");
-    let _ = Generator::invoice(&invoice, "USD")?;
-    Ok(())
+/// Writes an invoice in USD: its amounts and its document currency say so.
+pub fn invoice_in_usd(invoice: Invoice) -> Result<String, UblError> {
+    let invoice = invoice.with_document_currency_code("USD");
+    Generator::invoice(&invoice, "USD")
 }
 ```
 
@@ -157,7 +157,7 @@ The `UBL_INVOICE_*` environment variables fill the same section; see [Reference]
 
 ## What the port checks, and what it does not
 
-The generator writes each element in the order of the UBL 2.1 schemas and refuses a document the schemas refuse, with an error that names the element. It does not check the rules of EN 16931 or of Peppol. Validate a document with a validator for those rules before you send it.
+The generator writes each element in the order of the UBL 2.1 schemas. It refuses a required element that is missing, an element the schema has no place for and an attribute the schema does not declare, with an error that names the element. It does not check values, such as the number of digits of an amount, and it does not check the rules of EN 16931 or of Peppol. Validate a document with a validator for those rules before you send it.
 
 ## Next
 

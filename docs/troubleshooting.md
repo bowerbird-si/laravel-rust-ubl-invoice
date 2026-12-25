@@ -51,11 +51,12 @@ Find the error you got, what caused it and what to change. No error message hold
 | `unsupported UBL root element: not an Invoice, a CreditNote or a DebitNote in a UBL namespace` | The root is another element, or in another namespace | Send the document to a reader for its kind |
 | `XML parse error: cac:AllowanceCharge has no cbc:ChargeIndicator, which the UBL 2.1 schema requires` | An allowance or charge without its indicator. PHP reads an allowance | Fix the document |
 | `expected UBL Invoice, got CreditNote` | `parse_invoice` got another kind | Call `parse` and match on `UblDocument` |
-| `safety limit exceeded: maximum namespace declarations (limit 256)` | More than 256 `xmlns` declarations in the document. On one element they count as attributes, so more than 64 there is the attribute limit | A document needs a handful. Refuse the payload |
+| `safety limit exceeded: maximum namespace declarations (limit 256)` | More than 256 `xmlns` declarations in scope at one time, on the open elements together. On one element they count as attributes, so more than 64 there is the attribute limit | A document needs a handful. Refuse the payload |
+| `XML parse error: the document holds a reference to an entity that is not defined (byte N)`, `… the document holds a character reference that is not valid (byte N)` | The document uses `&name;` for a name XML does not define, or a character reference of another form, such as `&#+65;` | Fix the document; the offset is where the reference ends |
 
 A document without `cbc:TaxTotal` is read here; PHP throws a `TypeError` for it. A document without an issue date has `issue_date() == None`; PHP returns the current date and time.
 
-Where the schema has an element once and a document has it more than once, the reader keeps the first, as PHP does: `tax_total()` is the first `cac:TaxTotal`, the one in the document currency when the document has a tax currency. PHP throws a `TypeError` for two `cac:OrderReference` and keeps the last of two `cac:TaxCategory` in a tax subtotal; the port keeps the first.
+Where the schema has an element once and a document has it more than once, the reader keeps the first, as PHP does, except for `cac:TaxTotal`. A document in a tax currency has two, and nothing in UBL says which comes first: `tax_total()` is the first whose amount is in the document currency, and otherwise the first. PHP throws a `TypeError` for two `cac:OrderReference` and keeps the last of two `cac:TaxCategory` in a tax subtotal; the port keeps the first.
 
 ## Attachments
 
