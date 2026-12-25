@@ -1,7 +1,7 @@
 # laravel-rust-ubl-invoice
 
 <!-- kit:badges -->
-[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-ubl-invoice/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](https://oss.bowerbird.si/ubl-invoice/) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20162%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
+[![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-rust-ubl-invoice/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-rust-ubl-invoice/actions/workflows/ci.yml) [![status: alpha](https://img.shields.io/badge/status-alpha-orange?style=flat)](#status-and-licence) [![crates.io](https://img.shields.io/crates/v/laravel-rust-ubl-invoice?style=flat&logo=rust&label=crates.io)](https://crates.io/crates/laravel-rust-ubl-invoice) [![docs.rs](https://img.shields.io/docsrs/laravel-rust-ubl-invoice?style=flat&logo=docsdotrs&label=docs.rs)](https://docs.rs/laravel-rust-ubl-invoice) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%20162%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![MSRV 1.99](https://img.shields.io/badge/MSRV-1.99-blue?style=flat&logo=rust)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE) [![Discord](https://img.shields.io/badge/community-Discord-5865F2?style=flat&logo=discord)](https://bowerbird.si/community)
 <!-- /kit:badges -->
 
 Rust port of [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice) v2.4.1: build and read OASIS UBL 2.1 invoices, credit notes and debit notes for Laravel for Rust. EN 16931 and Peppol BIS Billing 3.0 are rule sets on that XML.
@@ -16,10 +16,10 @@ Community package, not affiliated with Laravel.
 
 ## Quick start
 
-Add the crate from Git while pre-release:
+Add the crate:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice
+cargo add laravel-rust-ubl-invoice
 ```
 
 Build a UBL 2.1 invoice, serialize it to XML, and parse it back (compiled and run in CI from [quickstart.rs](crates/laravel-rust-ubl-invoice/examples/quickstart.rs)):
@@ -151,7 +151,7 @@ The currency argument of a `Generator` call is the `currencyID` of the amounts. 
 For framework-free usage, depend only on `laravel-rust-ubl-invoice-core`:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice-core
+cargo add laravel-rust-ubl-invoice-core
 ```
 
 In a Laravel for Rust application, register `UblInvoiceServiceProvider` in `Application::configure()`. Configure defaults via `UBL_INVOICE_*` environment variables (`UBL_INVOICE_CURRENCY`, `UBL_INVOICE_MAX_XML_BYTES`, `UBL_INVOICE_MAX_DEPTH`, `UBL_INVOICE_MAX_ELEMENTS`, `UBL_INVOICE_MAX_ATTRIBUTES_PER_ELEMENT`, `UBL_INVOICE_MAX_TEXT_BYTES`, `UBL_INVOICE_ALLOW_FILE_ATTACHMENTS`, `UBL_INVOICE_MAX_ATTACHMENT_BYTES`). See [docs/reference.md](docs/reference.md) for details.

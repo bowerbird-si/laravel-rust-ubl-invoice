@@ -6,6 +6,10 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-25
+
+Requires `laravel-rust` 0.5 for the adapter crate. `laravel-rust-ubl-invoice-core` needs no framework.
+
 ### Added
 
 - Core crate `laravel-rust-ubl-invoice-core`, a port of `num-num/ubl-invoice` v2.4.1: UBL 2.1 invoices, credit notes and debit notes, the XML that EN 16931 and Peppol BIS Billing 3.0 use.

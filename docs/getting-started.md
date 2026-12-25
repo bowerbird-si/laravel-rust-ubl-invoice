@@ -9,16 +9,16 @@ Install `laravel-rust-ubl-invoice`, generate a UBL 2.1 invoice, parse it back, a
 
 ## Installation
 
-Add the Laravel adapter from Git while the package is pre-release:
+Add the Laravel adapter:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice
+cargo add laravel-rust-ubl-invoice
 ```
 
 For a CLI tool, a worker or another framework, depend on the core crate alone:
 
 ```shellscript
-cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice-core
+cargo add laravel-rust-ubl-invoice-core
 ```
 
 ## Generate and read an invoice

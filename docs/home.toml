@@ -1,6 +1,6 @@
 tagline = "Build and read OASIS UBL 2.1 invoices, credit notes and debit notes: the XML of EN 16931 and Peppol BIS Billing 3.0."
 lead = "Rust port of num-num/ubl-invoice v2.4.1. It writes every element in the order of the UBL 2.1 schemas and refuses a missing required element, an element with no place in the schema and an undeclared attribute, keeps amounts as exact decimals, reads untrusted XML within limits and without a DTD, and ships seven code lists with a Laravel for Rust service provider and validation rule."
-install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invoice laravel-rust-ubl-invoice"
+install = "cargo add laravel-rust-ubl-invoice"
 
 [[feature]]
 title = "In the order of the UBL 2.1 schemas"
