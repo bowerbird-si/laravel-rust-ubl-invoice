@@ -1935,7 +1935,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-ubl-invoice"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "laravel-rust",
  "laravel-rust-ubl-invoice-core",
@@ -1945,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "laravel-rust-ubl-invoice-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "quick-xml",
  "serde_json",

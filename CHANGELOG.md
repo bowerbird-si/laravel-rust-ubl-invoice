@@ -6,6 +6,8 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-25
+
 ### Security
 
 - Every element held its own copy of its namespace name, so a small document could use a lot of memory: 1 MB with 2,000 elements took 1.9 GB. Elements now share one copy (5.4 MB for the same document). The name and the value of a namespace declaration count towards `max_text_bytes`. Upgrade if you read documents from others.
