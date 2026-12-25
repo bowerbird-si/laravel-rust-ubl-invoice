@@ -118,6 +118,22 @@ let from_float = Decimal::from_f64(19.99)?;
 
 `Decimal` has no arithmetic. Add, multiply and divide the amounts yourself, as decimals, before you set them.
 
+## The currency
+
+The second argument of `Generator::invoice`, `credit_note` and `debit_note` is the `currencyID` of every amount of the document. It does not set `cbc:DocumentCurrencyCode`: that is the document's own field, `EUR` until you set it. An invoice in USD needs both:
+
+```rust
+use laravel_rust_ubl_invoice::{Generator, Invoice, UblError};
+
+fn main() -> Result<(), UblError> {
+    let invoice = Invoice::new().with_document_currency_code("USD");
+    let _ = Generator::invoice(&invoice, "USD")?;
+    Ok(())
+}
+```
+
+In the Laravel adapter, `UBL_INVOICE_CURRENCY` is that argument for `UblInvoiceService`.
+
 ## Register in Laravel for Rust
 
 `UblInvoiceServiceProvider` binds `UblInvoiceConfig`, `UblInvoiceService` and a `Reader`:

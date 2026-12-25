@@ -8,11 +8,11 @@ The configuration, the limits, the error variants and the code lists of `laravel
 
 | Environment variable | Field | Default | Meaning |
 | --- | --- | --- | --- |
-| `UBL_INVOICE_CURRENCY` | `default_currency` | `"EUR"` | The currency that `UblInvoiceService` writes |
+| `UBL_INVOICE_CURRENCY` | `default_currency` | `"EUR"` | The `currencyID` of the amounts that `UblInvoiceService` writes. It does not set `cbc:DocumentCurrencyCode`, which is the document's own field |
 | `UBL_INVOICE_MAX_XML_BYTES` | `max_xml_bytes` | `10485760` (10 MiB) | The largest XML input `Reader` accepts |
 | `UBL_INVOICE_MAX_DEPTH` | `max_depth` | `64` | The deepest nesting of elements |
 | `UBL_INVOICE_MAX_ELEMENTS` | `max_elements` | `100000` | The most elements in one document |
-| `UBL_INVOICE_MAX_ATTRIBUTES_PER_ELEMENT` | `max_attributes_per_element` | `64` | The most attributes on one element |
+| `UBL_INVOICE_MAX_ATTRIBUTES_PER_ELEMENT` | `max_attributes_per_element` | `64` | The most attributes on one element, namespace declarations counted |
 | `UBL_INVOICE_MAX_TEXT_BYTES` | `max_text_bytes` | `10485760` (10 MiB) | The most text and CDATA kept while reading |
 | `UBL_INVOICE_ALLOW_FILE_ATTACHMENTS` | `allow_file_attachments` | `false` | Whether the generator may read a file for an attachment |
 | `UBL_INVOICE_MAX_ATTACHMENT_BYTES` | `max_attachment_bytes` | `10485760` (10 MiB) | The largest file read for an attachment |
@@ -25,7 +25,7 @@ In `laravel-rust-ubl-invoice-core`, `GeneratorConfig::new()` has `allow_file_att
 
 | Variant | When | What the message holds |
 | --- | --- | --- |
-| `Validation(String)` | A required field is missing in `validate()`, or the generator finds what the UBL 2.1 schema refuses | The element: `Missing TaxScheme`, `Missing InvoiceLine Item`, `AccountingSupplierParty has no SupplierAssignedAccountID in UBL 2.1; the customer party has` |
+| `Validation(String)` | A required field is missing in `validate()`, or the generator finds what the UBL 2.1 schema refuses | The element: `Missing TaxScheme`, `Invoice has no line; the UBL 2.1 schema requires at least one cac:InvoiceLine`, `AccountingSupplierParty has no SupplierAssignedAccountID in UBL 2.1; the customer party has` |
 | `InvalidNumber` | `Decimal::from_f64` gets `NaN` or an infinity | Nothing else |
 | `InvalidDecimal` | `Decimal::parse` gets text that is not an xsd:decimal | Nothing of the text |
 | `InvalidDateTime(String)` | A date or a time is not valid | The reason |
@@ -35,7 +35,7 @@ In `laravel-rust-ubl-invoice-core`, `GeneratorConfig::new()` has `allow_file_att
 | `UndeclaredAttribute { element, attribute }` | An attribute the UBL 2.1 schema does not declare on the element | The element and the attribute |
 | `DisallowedDtd` | The document has a `<!DOCTYPE>` declaration | Nothing else |
 | `LimitExceeded { kind, limit }` | A limit of `ReaderLimits` or of `GeneratorConfig` is passed | The kind of limit and the limit |
-| `XmlParse(String)` | The XML is not well formed, or a date, time, number or boolean is not of its type | The reason or the element, never the text of the document |
+| `XmlParse(String)` | The XML is not well formed, or a date, time, number or boolean is not of its type | The reason, the element and the byte offset, never the text of the document |
 | `UnsupportedDocument(String)` | The root is not `Invoice`, `CreditNote` or `DebitNote` of UBL | A fixed text |
 | `UnsupportedXmlDeclaration(String)` | The document declares another XML version than 1.0, or another encoding than UTF-8 | A fixed text |
 | `UnexpectedDocumentKind { expected, actual }` | `parse_invoice` gets a credit note or a debit note, and so on | The two kinds |
@@ -43,7 +43,7 @@ In `laravel-rust-ubl-invoice-core`, `GeneratorConfig::new()` has `allow_file_att
 | `AttachmentIo(String)` | An attachment file cannot be opened or read | The path and the error of the system |
 | `InvalidBase64(String)` | Base64 text cannot be decoded | The reason |
 
-`LimitKind` is `MaxXmlBytes`, `MaxDepth`, `MaxElements`, `MaxAttributesPerElement`, `MaxTextBytes` or `MaxAttachmentBytes`.
+`LimitKind` is `MaxXmlBytes`, `MaxDepth`, `MaxElements`, `MaxAttributesPerElement`, `MaxNamespaceDeclarations`, `MaxTextBytes` or `MaxAttachmentBytes`. A document has at most 256 namespace declarations in all: `MAX_NAMESPACE_DECLARATIONS` in the core crate, not a field of `ReaderLimits`, because a real document has a handful and every lookup of a name walks the declarations that are in scope.
 
 No error of the reader holds the text of the document, and `Debug` of a `Decimal` prints no digit. `AttachmentIo` holds the path that the application gave, not one from a document.
 
@@ -51,9 +51,12 @@ No error of the reader holds the text of the document, and `Debug` of a `Decimal
 
 The generator writes the children of every element in the order of the UBL 2.1 schemas (`UBL-Invoice-2.1.xsd`, `UBL-CreditNote-2.1.xsd`, `UBL-DebitNote-2.1.xsd` and `UBL-CommonAggregateComponents-2.1.xsd`). It refuses:
 
-- a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, and an invoice line or credit note line without an item;
+- an invoice, a credit note or a debit note without a line;
+- a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, and an invoice line without an item;
 - an attachment whose text is not base64;
 - a supplier account ID on the supplier party, an invoice period or an order line reference on a debit note line, and an attribute the schema does not declare on the element.
+
+`tests/required_children.rs` goes through the schemas once more: for every element with a required child that the port writes, it checks that the port refuses a document without it or always writes it.
 
 The namespaces are those of UBL: `urn:oasis:names:specification:ubl:schema:xsd:Invoice-2` for an invoice, with `CommonBasicComponents-2` and `CommonAggregateComponents-2`.
 

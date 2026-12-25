@@ -4,15 +4,15 @@ install = "cargo add --git https://github.com/bowerbird-si/laravel-rust-ubl-invo
 
 [[feature]]
 title = "Documents the UBL 2.1 schemas accept"
-text = "The generator writes the children of every element in the order of the schemas and refuses what they refuse: a reference without ID, a tax category without a scheme, an attribute the schema does not declare."
+text = "The generator writes the children of every element in the order of the schemas and refuses what they refuse: a document without a line, a reference without ID, a tax category without a scheme, an attribute the schema does not declare."
 
 [[feature]]
 title = "Exact amounts"
-text = "Every amount is a Decimal that keeps its digits, with no float on the way: 1.005 at two places is 1.01, where PHP's float gives another answer."
+text = "Every amount is a Decimal that keeps its digits, with no float on the way: 1e23 at two places is 100000000000000000000000.00, where PHP's float gives 99999999999999991611392.00."
 
 [[feature]]
 title = "A bounded reader for untrusted XML"
-text = "Refuses a DOCTYPE, an unknown entity and a value that is not of its type, and caps the bytes, the depth, the elements and the text. No error repeats the document."
+text = "Refuses a DOCTYPE, an unknown entity and a value that is not of its type, and caps the bytes, the depth, the elements, the attributes and the text. No error repeats the document."
 
 [[feature]]
 title = "Invoices, credit notes and debit notes"

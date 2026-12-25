@@ -38,7 +38,7 @@ outputs = ["conformance/fixtures"]
 # The cases of the PHP package. `decimal.json` (77 cases) is a design vector the Rust and the Go port
 # share, named under `design` in the manifest, and is not counted; see conformance/README.md.
 [fixtures]
-count = 148
+count = 162
 source = "self"
 
 [parity]
@@ -127,9 +127,13 @@ id = "generator.schema_requirements"
 upstream = "Generator writes a model without checking it against the UBL 2.1 schemas"
 status = "diverged"
 core = true
-reason = "The port refuses a document the UBL 2.1 schema refuses and PHP writes: a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, an invoice line or credit note line without an item, an attachment whose text is not base64, and a supplier account ID on the supplier party. The error says which element is missing."
+reason = "The port refuses a document the UBL 2.1 schema refuses and PHP writes: an invoice, a credit note or a debit note without a line, a document reference or an order reference without ID, an address line without its line, a tax scheme missing from a party's tax scheme or from a tax category, an additional item property without a name, an invoice line without an item, an attachment whose text is not base64, and a supplier account ID on the supplier party. The error says which element is missing. tests/required_children.rs lists every element with a required child."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/required_children.rs::every_required_child_is_refused_or_written",
+  "conformance/cases/write.json#write-invoice-without-lines",
+  "conformance/cases/write.json#write-credit-note-without-lines",
+  "conformance/cases/write.json#write-debit-note-without-lines",
   "conformance/cases/write.json#write-contract-reference-without-id",
   "conformance/cases/write.json#write-order-reference-without-id",
   "conformance/cases/write.json#write-address-line-without-text",
@@ -139,6 +143,29 @@ tests = [
   "conformance/cases/write.json#write-additional-item-property-without-name",
   "conformance/cases/write.json#write-invoice-line-without-item",
   "conformance/cases/write.json#write-attachment-invalid-base64",
+]
+
+[[ability]]
+id = "payment_terms.amount_currency"
+upstream = "PaymentTerms::xmlSerialize(): cbc:Amount with currencyID from Generator::$currencyID"
+status = "diverged"
+core = true
+reason = "The amount of the payment terms carries the currency of the call, as every other amount of the document. PHP writes EUR there, also on an invoice in another currency."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-payment-terms-amount-usd",
+]
+
+[[ability]]
+id = "classified_tax_category.exemption_reason"
+upstream = "ClassifiedTaxCategory::xmlSerialize(): cbc:TaxExemptionReasonCode and cbc:TaxExemptionReason"
+status = "diverged"
+core = true
+reason = "A classified tax category writes cbc:TaxExemptionReasonCode when a code is set and cbc:TaxExemptionReason when a reason is set, each on its own. PHP writes both only under a code, the reason as an empty element when there is none, and leaves a reason out that has no code."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::write_xml_matches_php_fixtures",
+  "conformance/cases/write.json#write-classified-tax-exemption-code-only",
+  "conformance/cases/write.json#write-classified-tax-exemption-reason-only",
 ]
 
 [[ability]]
@@ -249,9 +276,14 @@ id = "reader.typed_values"
 upstream = "ReaderHelper::getTagValue() with (float), (int), filter_var() and Carbon for the typed elements"
 status = "diverged"
 core = true
-reason = "A date, a time, a number or a boolean whose text is not of its XML Schema type is an error that names the element. PHP rolls a date that does not exist over to the next month, takes a date or a time without leading zeros and 24:00:00, reads the start of a number (381 for 381abc, 100 for 100abc.50, 1000 for 1e3, 1 for 1,5) and takes any text but 0 as true."
+reason = "A date, a time, a number or a boolean whose text is not of its XML Schema type is an error that names the element. PHP rolls a date that does not exist over to the next month, takes a date or a time without leading zeros and 24:00:00, reads the start of a number (381 for 381abc, 100 for 100abc.50, 1000 for 1e3, 1 for 1,5) and takes any text but 0 as true. cbc:ChargeIndicator is a boolean of XML Schema here: 1 and ` true ` are a charge, where PHP reads an allowance from any text but true. Other text is an error, and so is an allowance or charge without the indicator, which the schema requires."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::charge_indicator_is_a_boolean_of_xml_schema",
+  "conformance/cases/read.json#read-charge-indicator-one",
+  "conformance/cases/read.json#read-charge-indicator-spaces",
+  "conformance/cases/read.json#read-charge-indicator-yes",
+  "conformance/cases/read.json#read-charge-indicator-absent",
   "conformance/cases/read.json#read-issue-date-impossible",
   "conformance/cases/read.json#read-issue-date-unpadded",
   "conformance/cases/read.json#read-issue-date-words",
@@ -262,6 +294,19 @@ tests = [
   "conformance/cases/read.json#read-amount-with-letters",
   "conformance/cases/read.json#read-amount-exponent",
   "conformance/cases/read.json#read-amount-comma",
+]
+
+[[ability]]
+id = "reader.repeated_element"
+upstream = "ReaderHelper::getTag(): the first element of a name in a document"
+status = "diverged"
+core = true
+reason = "Where the schema has an element once and a document has it more than once, the reader keeps the first: the tax total of a document in a tax currency (cac:TaxTotal in the document currency, then in the tax currency), the note, the payment terms, the order reference, the delivery, the parties, and in a line, an item, a party or a price every element it reads once. PHP keeps the first too, except that it throws a TypeError for two cac:OrderReference and keeps the last of two cac:TaxCategory in a tax subtotal."
+tests = [
+  "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
+  "conformance/cases/read.json#read-tax-currency-second-total",
+  "conformance/cases/read.json#read-order-reference-twice",
+  "conformance/cases/read.json#read-tax-subtotal-two-categories",
 ]
 
 [[ability]]
@@ -291,13 +336,18 @@ id = "reader.limits_and_dtd"
 upstream = "Reader::ubl() XML parser configuration"
 status = "diverged"
 core = true
-reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attribute count, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and never the text of the document."
+reason = "Enforces configurable ReaderLimits (input size, nesting depth, element count, attributes on one element with the namespace declarations counted, namespace declarations in the document, and text size) and rejects DOCTYPE declarations, unknown entity references, an XML declaration that is not first or not XML 1.0 in UTF-8, and content outside the root element, instead of returning a Sabre\\Xml\\Service. A parse error names the reason and the byte offset, never the text of the document. The time to read a document grows with its size."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_xxe_doctype_and_external_entity",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::rejects_billion_laughs_entity_expansion",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_xml_bytes_limit",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_depth_limit",
   "crates/laravel-rust-ubl-invoice-core/tests/security.rs::enforces_max_elements_limit",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::namespace_declarations_are_attributes_and_are_capped",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_grows_with_declarations",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reading_time_grows_with_the_document",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::parse_errors_name_a_byte_offset",
+  "crates/laravel-rust-ubl-invoice-core/tests/security.rs::reference_and_cdata_outside_the_root_are_refused",
   "conformance/cases/read.json#read-depth-seventy",
   "conformance/cases/read.json#read-declaration-latin-one",
 ]
@@ -307,7 +357,7 @@ id = "reader.helper"
 upstream = "ReaderHelper (getTag, getTagValue, getArrayValue on Doctrine ArrayCollection)"
 status = "diverged"
 core = false
-reason = "Parses XML directly through a bounded namespace-aware reader into typed structs rather than exposing Doctrine ArrayCollection traversal helpers."
+reason = "Parses XML directly through a bounded namespace-aware reader into typed structs rather than exposing Doctrine ArrayCollection traversal helpers. The lists are slices from 0, so invoice_lines()[0] is the first line. PHP keeps the position of each element among the children of its parent as the key of a list (ReaderHelper::getArrayValue), so getInvoiceLines()[0] is null unless the first line is the first child of the document."
 tests = [
   "crates/laravel-rust-ubl-invoice-core/tests/conformance.rs::read_xml_matches_php_fixtures",
 ]
