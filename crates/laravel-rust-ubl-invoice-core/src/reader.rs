@@ -160,11 +160,10 @@ impl Reader {
             (Schema::DEBITNOTE_NS, "DebitNote") => {
                 Ok(UblDocument::DebitNote(Box::new(parse_debit_note(&root)?)))
             }
-            (ns, local) => Err(UblError::UnsupportedDocument(if ns.is_empty() {
-                local.to_owned()
-            } else {
-                format!("{{{ns}}}{local}")
-            })),
+            // The name and the namespace of the root are the document's text: an error never repeats them.
+            _ => Err(UblError::UnsupportedDocument(
+                "not an Invoice, a CreditNote or a DebitNote in a UBL namespace".to_owned(),
+            )),
         }
     }
 

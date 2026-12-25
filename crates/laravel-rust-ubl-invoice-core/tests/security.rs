@@ -265,3 +265,34 @@ fn attachment_from_bytes_and_base64_roundtrip() {
     assert!(matches!(base64::decode("!!!"), Err(UblError::InvalidBase64(_))));
     assert!(matches!(base64::decode("abc"), Err(UblError::InvalidBase64(_))));
 }
+
+/// The time to read a document grows with its size: the same invoice with ten times the lines
+/// takes less than forty times as long. A reader that looked at every line again for each line
+/// would take a hundred.
+#[test]
+fn reading_time_grows_with_the_document() {
+    const HEAD: &str = r#"<?xml version="1.0"?><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2" xmlns:cbc="urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2" xmlns:cac="urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2"><cbc:ID>INV-1</cbc:ID><cbc:IssueDate>2026-01-15</cbc:IssueDate>"#;
+    const LINE: &str = r#"<cac:InvoiceLine><cbc:ID>1</cbc:ID><cbc:InvoicedQuantity unitCode="H87">2</cbc:InvoicedQuantity><cbc:LineExtensionAmount currencyID="EUR">100.00</cbc:LineExtensionAmount><cac:Item><cbc:Name>Advisory hours</cbc:Name></cac:Item><cac:Price><cbc:PriceAmount currencyID="EUR">50</cbc:PriceAmount></cac:Price></cac:InvoiceLine>"#;
+    const TAIL: &str = "</Invoice>";
+    let document = |lines: usize| format!("{HEAD}{}{TAIL}", LINE.repeat(lines));
+    let reader = Reader::with_limits(
+        ReaderLimits::new()
+            .with_max_elements(1_000_000)
+            .with_max_xml_bytes(64 * 1024 * 1024)
+            .with_max_text_bytes(64 * 1024 * 1024),
+    );
+    let read = |xml: &str| {
+        let start = std::time::Instant::now();
+        std::hint::black_box(reader.parse(xml).expect("the document is read"));
+        start.elapsed()
+    };
+    read(&document(500));
+    let small = read(&document(2_000));
+    let large = read(&document(20_000));
+    assert!(
+        large.as_secs_f64() < 40.0 * small.as_secs_f64(),
+        "ten times the lines took {:?} against {:?}",
+        large,
+        small
+    );
+}

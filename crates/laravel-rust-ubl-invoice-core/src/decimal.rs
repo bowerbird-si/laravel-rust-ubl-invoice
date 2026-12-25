@@ -19,6 +19,18 @@ use crate::UblError;
 /// caller adds, multiplies and divides.
 ///
 /// `Debug` prints `Decimal` and no digit, so a log never repeats an amount from a document.
+///
+/// ```
+/// use laravel_rust_ubl_invoice_core::Decimal;
+///
+/// let from_text = Decimal::parse("19.99")?;
+/// let from_integer = Decimal::from(21);
+/// // For a float you already have. `NaN` and the infinities are an error.
+/// let from_float = Decimal::from_f64(19.99)?;
+/// assert_eq!(from_float.to_string(), "19.99");
+/// assert_eq!(from_integer.to_string(), "21");
+/// # Ok::<(), laravel_rust_ubl_invoice_core::UblError>(())
+/// ```
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub struct Decimal {
     /// Digits before the point, without leading zeros; `"0"` for zero.

@@ -105,6 +105,7 @@ pub enum UblError {
     XmlParse(String),
 
     /// The XML root element is not a supported UBL document (`Invoice`, `CreditNote`, or `DebitNote`).
+    /// The error does not name the element the document has, so a log never repeats its text.
     #[error("unsupported UBL root element: {0}")]
     UnsupportedDocument(String),
 
