@@ -8,8 +8,6 @@ Rust port of [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice) v2.
 
 The port writes every element in the order of the UBL 2.1 schemas. It refuses a required element that is missing, an element the schema has no place for and an attribute the schema does not declare, or leaves the element out. It does not check values, such as the number of digits of an amount, nor the rules of EN 16931 or of Peppol: run a validator for those before you send a document.
 
-Community package, not affiliated with Laravel.
-
 <!-- kit:counts -->
 81 tests · 183 PHP fixtures · 2 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
@@ -185,8 +183,10 @@ Based on [`num-num/ubl-invoice`](https://github.com/num-num/ubl-invoice) v2.4.1 
 
 ## Status and licence
 
-<!-- kit:status -->
-<!-- /kit:status -->
+Maintenance status: active.
 
-<!-- kit:license -->
-<!-- /kit:license -->
+<!-- kit:licence -->
+Licence: [MIT](LICENSE).
+<!-- /kit:licence -->
+
+Community package, not affiliated with Laravel.
