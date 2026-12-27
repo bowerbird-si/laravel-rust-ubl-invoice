@@ -5,7 +5,7 @@ Install `laravel-rust-ubl-invoice`, generate a UBL 2.1 invoice, parse it back, a
 ## Prerequisites
 
 - Rust 1.99 or newer (edition 2024).
-- `laravel-rust` 0.5 when you use the Laravel adapter. `laravel-rust-ubl-invoice-core` needs no framework.
+- `laravel-rust` 0.7 when you use the Laravel adapter. `laravel-rust-ubl-invoice-core` needs no framework.
 
 ## Installation
 

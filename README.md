@@ -161,7 +161,7 @@ In a Laravel for Rust application, register `UblInvoiceServiceProvider` in `Appl
 <!-- kit:compatibility -->
 | Crate | Framework | Lowest supported | Latest tested | MSRV |
 | --- | --- | --- | --- | --- |
-| `laravel-rust-ubl-invoice` | `laravel-rust` 0.5 | 0.5.0 | 0.5.0 | 1.99 |
+| `laravel-rust-ubl-invoice` | `laravel-rust` 0.7 | 0.7.0 | 0.7.0 | 1.99 |
 | `laravel-rust-ubl-invoice-core` | none | — | — | 1.99 |
 <!-- /kit:compatibility -->
 

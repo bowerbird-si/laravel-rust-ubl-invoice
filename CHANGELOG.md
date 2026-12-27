@@ -6,6 +6,29 @@ versioning rules: while the version is `0.x`, a minor release may break, a patch
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-27
+
+Requires `laravel-rust` 0.7 (was 0.5) for the adapter crate. `laravel-rust-ubl-invoice-core` needs no framework.
+
+### Changed
+
+- **Breaking:** requires `laravel-rust` 0.7 (was 0.5) for the adapter crate.
+
+### Fixed
+
+- The README's "Status and licence" section was empty: it has the maintenance status, the licence block and the line that the package is not affiliated with Laravel.
+
+### Migration from 0.1
+Update your dependencies in `Cargo.toml`:
+
+```toml
+[dependencies]
+laravel-rust = "0.7"
+laravel-rust-ubl-invoice = "0.2"
+```
+
+If you use only `laravel-rust-ubl-invoice-core`, update it to `"0.2"`. The core crate needs no framework.
+
 ## [0.1.1] - 2026-12-25
 
 ### Security
